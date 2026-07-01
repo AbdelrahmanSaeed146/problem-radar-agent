@@ -1,0 +1,15 @@
+{
+  "weights": {
+    "pain_score": 0.25,
+    "money_signal_score": 0.25,
+    "urgency_score": 0.15,
+    "frequency_signal_score": 0.1,
+    "solo_feasibility_score": 0.15,
+    "egypt_fit_score": 0.1
+  },
+  "minFinalScoreForReport": 7,
+  "minPainScore": 6,
+  "minMoneySignalScore": 5,
+  "maxDailyFindings": 5,
+  "maxWeeklyFindings": 10
+}

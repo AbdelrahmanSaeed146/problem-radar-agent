@@ -1,0 +1,45 @@
+{
+  "reddit": {
+    "enabled": true,
+    "subreddits": [
+      "Egypt",
+      "AskEgypt",
+      "smallbusiness",
+      "Entrepreneur",
+      "freelance",
+      "Parenting",
+      "Pets",
+      "HomeImprovement",
+      "Teachers",
+      "Frugal",
+      "BuyItForLife",
+      "Accounting",
+      "excel",
+      "GoogleSheets"
+    ],
+    "sort": "new",
+    "timeRange": "day",
+    "maxPostsPerSubreddit": 30,
+    "maxCommentsPerPost": 5
+  },
+  "hackernews": {
+    "enabled": false,
+    "queries": [
+      "Ask HN alternatives to",
+      "Ask HN how do you manage",
+      "manual process",
+      "spreadsheet",
+      "workflow",
+      "billing",
+      "documentation"
+    ]
+  },
+  "googleAlerts": {
+    "enabled": false,
+    "mode": "manual-import"
+  },
+  "apify": {
+    "enabled": false,
+    "actors": []
+  }
+}

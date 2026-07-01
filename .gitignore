@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+coverage/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment / secrets — NEVER commit these
+.env
+.env.local
+.env.*.local
+
+# SQLite database & local data (keep the folder, ignore its contents)
+data/*
+!data/.gitkeep
+
+# Local imports (e.g. pasted Google Alerts text, Phase 8)
+imports/
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
