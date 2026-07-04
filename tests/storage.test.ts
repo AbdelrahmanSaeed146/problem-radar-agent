@@ -3,7 +3,7 @@ import Database from 'better-sqlite3';
 import { runMigrations } from '../src/storage/migrations.js';
 import { hasColumn } from '../src/storage/schema.js';
 import { Repository } from '../src/storage/repository.js';
-import type { ProblemCandidate } from '../src/types.js';
+import type { JobMatch, JobPosting } from '../src/types.js';
 
 function freshDb(): Database.Database {
   const db = new Database(':memory:');
@@ -12,21 +12,36 @@ function freshDb(): Database.Database {
   return db;
 }
 
-function candidate(over: Partial<ProblemCandidate> = {}): ProblemCandidate {
+function job(over: Partial<JobPosting> = {}): JobPosting {
   return {
-    id: 'reddit_aaa111',
-    source: 'reddit',
-    sourceUrl: 'https://www.reddit.com/r/smallbusiness/comments/aaa111/x/',
+    id: 'rss_aaa111',
+    source: 'rss',
+    sourceUrl: 'https://remoteok.com/jobs/aaa111',
+    applyUrl: 'https://remoteok.com/jobs/aaa111/apply',
     sourceCreatedAt: '2026-06-30T00:00:00.000Z',
     firstSeenAt: '2026-07-01T00:00:00.000Z',
-    title: 'Struggling to manage payments',
-    body: 'manual process in a spreadsheet',
-    snippet: 'manual process in a spreadsheet',
-    commentsSample: ['same problem here', 'I use WhatsApp'],
-    subreddit: 'smallbusiness',
+    title: 'Senior Angular Developer',
+    company: 'RemoteCo',
+    location: 'Worldwide',
+    workModeRaw: 'remote',
+    description: 'Angular + TypeScript role.',
+    snippet: 'Angular + TypeScript role.',
+    tags: ['angular', 'typescript'],
+    salary: '$70k',
     language: 'en',
-    engagement: { score: 120, numComments: 30, upvoteRatio: 0.97 },
     contentHash: 'hash_a',
+    ...over,
+  };
+}
+
+function match(over: Partial<JobMatch> = {}): JobMatch {
+  return {
+    match_score: 85,
+    geo_tier: 3,
+    work_mode: 'remote',
+    reasons: ['Strong Angular overlap'],
+    red_flags: [],
+    apply_url: 'https://remoteok.com/jobs/aaa111/apply',
     ...over,
   };
 }
@@ -36,56 +51,56 @@ describe('migrations', () => {
     const db = new Database(':memory:');
     const first = runMigrations(db);
     expect(first.applied).toContain(1);
-    expect(first.applied).toContain(2);
-    expect(first.applied).toContain(3);
-    expect(first.applied).toContain(4);
-    expect(first.currentVersion).toBe(4);
+    expect(first.currentVersion).toBe(1);
 
     const second = runMigrations(db);
     expect(second.applied).toHaveLength(0); // nothing new to apply
-    expect(second.currentVersion).toBe(4);
+    expect(second.currentVersion).toBe(1);
 
     const rows = db.prepare('SELECT version FROM schema_migrations ORDER BY version').all();
-    expect(rows).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }]);
+    expect(rows).toEqual([{ version: 1 }]);
     db.close();
   });
 
-  it('adds the engagement and evidence_quote columns', () => {
+  it('creates the job-domain columns', () => {
     const db = freshDb();
-    expect(hasColumn(db, 'source_items', 'engagement')).toBe(true);
-    expect(hasColumn(db, 'classifications', 'evidence_quote')).toBe(true);
+    expect(hasColumn(db, 'source_items', 'company')).toBe(true);
+    expect(hasColumn(db, 'source_items', 'apply_url')).toBe(true);
+    expect(hasColumn(db, 'job_matches', 'geo_tier')).toBe(true);
+    expect(hasColumn(db, 'job_matches', 'red_flags')).toBe(true);
     db.close();
   });
 });
 
-describe('Repository.insertSourceItems (dedup)', () => {
-  it('inserts new items and skips duplicates on a second run', () => {
+describe('Repository.insertJobs (dedup)', () => {
+  it('inserts new jobs and skips duplicates on a second run', () => {
     const db = freshDb();
     const repo = new Repository(db);
 
-    const first = repo.insertSourceItems([candidate(), candidate({ id: 'reddit_b', contentHash: 'hash_b' })]);
+    const first = repo.insertJobs([job(), job({ id: 'rss_b', contentHash: 'hash_b' })]);
     expect(first.inserted).toBe(2);
     expect(first.skipped).toBe(0);
     expect(repo.countSourceItems()).toBe(2);
 
     // Re-running the same collection must not duplicate.
-    const second = repo.insertSourceItems([candidate(), candidate({ id: 'reddit_b', contentHash: 'hash_b' })]);
+    const second = repo.insertJobs([job(), job({ id: 'rss_b', contentHash: 'hash_b' })]);
     expect(second.inserted).toBe(0);
     expect(second.skipped).toBe(2);
     expect(repo.countSourceItems()).toBe(2);
     db.close();
   });
 
-  it('persists engagement and comment sample', () => {
+  it('persists tags, apply url and salary', () => {
     const db = freshDb();
     const repo = new Repository(db);
-    repo.insertSourceItems([candidate()]);
+    repo.insertJobs([job()]);
 
     const row = db
-      .prepare('SELECT engagement, raw_json FROM source_items WHERE id = ?')
-      .get('reddit_aaa111') as { engagement: string | null; raw_json: string | null };
-    expect(JSON.parse(row.engagement ?? '{}')).toMatchObject({ score: 120, numComments: 30 });
-    expect(JSON.parse(row.raw_json ?? '{}').commentsSample).toHaveLength(2);
+      .prepare('SELECT tags, apply_url, salary FROM source_items WHERE id = ?')
+      .get('rss_aaa111') as { tags: string | null; apply_url: string | null; salary: string | null };
+    expect(JSON.parse(row.tags ?? '[]')).toEqual(['angular', 'typescript']);
+    expect(row.apply_url).toContain('/apply');
+    expect(row.salary).toBe('$70k');
     db.close();
   });
 });
@@ -94,7 +109,7 @@ describe('Repository.findExistingByContentHash', () => {
   it('returns only known hashes', () => {
     const db = freshDb();
     const repo = new Repository(db);
-    repo.insertSourceItems([candidate()]);
+    repo.insertJobs([job()]);
     const existing = repo.findExistingByContentHash(['hash_a', 'hash_unknown']);
     expect(existing.has('hash_a')).toBe(true);
     expect(existing.has('hash_unknown')).toBe(false);
@@ -103,35 +118,65 @@ describe('Repository.findExistingByContentHash', () => {
   });
 });
 
-describe('Repository.getUnclassifiedCandidates', () => {
-  it('returns stored candidates with engagement and comments restored', () => {
+describe('Repository.getUnmatchedJobs', () => {
+  it('returns stored jobs with tags and work mode restored', () => {
     const db = freshDb();
     const repo = new Repository(db);
-    repo.insertSourceItems([candidate()]);
+    repo.insertJobs([job()]);
 
-    const unclassified = repo.getUnclassifiedCandidates();
-    expect(unclassified).toHaveLength(1);
-    const c = unclassified[0];
-    expect(c?.engagement?.score).toBe(120);
-    expect(c?.commentsSample).toHaveLength(2);
-    expect(c?.language).toBe('en');
+    const unmatched = repo.getUnmatchedJobs();
+    expect(unmatched).toHaveLength(1);
+    const j = unmatched[0];
+    expect(j?.tags).toEqual(['angular', 'typescript']);
+    expect(j?.workModeRaw).toBe('remote');
+    expect(j?.company).toBe('RemoteCo');
+    db.close();
   });
 
-  it('excludes items that already have a classification', () => {
+  it('excludes jobs that already have a match', () => {
     const db = freshDb();
     const repo = new Repository(db);
-    repo.insertSourceItems([candidate()]);
+    repo.insertJobs([job()]);
+    repo.insertMatch({
+      sourceItemId: 'rss_aaa111',
+      match: match(),
+      finalScore: 67.25,
+      geoTier: 3,
+      aiProvider: 'mock',
+      aiModel: 'mock',
+    });
+    expect(repo.getUnmatchedJobs()).toHaveLength(0);
+    db.close();
+  });
+});
 
-    // Simulate a classification row for the item.
-    db.prepare(
-      `INSERT INTO classifications
-        (id, source_item_id, classified_at, is_problem, pain_score, money_signal_score,
-         urgency_score, frequency_signal_score, solo_feasibility_score, egypt_fit_score,
-         final_score, ai_provider, ai_model)
-       VALUES ('c1', 'reddit_aaa111', '2026-07-01', 1, 8, 7, 6, 5, 8, 5, 7.0, 'mock', 'mock')`,
-    ).run();
-
-    expect(repo.getUnclassifiedCandidates()).toHaveLength(0);
+describe('Repository.insertMatch', () => {
+  it('persists reasons/red_flags as JSON with tier + final score', () => {
+    const db = freshDb();
+    const repo = new Repository(db);
+    repo.insertJobs([job()]);
+    const id = repo.insertMatch({
+      sourceItemId: 'rss_aaa111',
+      match: match({ red_flags: ['US-only timezone'] }),
+      finalScore: 55.25,
+      geoTier: 2,
+      aiProvider: 'nararouter',
+      aiModel: 'mimo',
+    });
+    const row = db
+      .prepare('SELECT geo_tier, final_score, reasons, red_flags, ai_provider FROM job_matches WHERE id = ?')
+      .get(id) as {
+      geo_tier: number;
+      final_score: number;
+      reasons: string;
+      red_flags: string;
+      ai_provider: string;
+    };
+    expect(row.geo_tier).toBe(2);
+    expect(row.final_score).toBe(55.25);
+    expect(JSON.parse(row.reasons)).toEqual(['Strong Angular overlap']);
+    expect(JSON.parse(row.red_flags)).toEqual(['US-only timezone']);
+    expect(row.ai_provider).toBe('nararouter');
     db.close();
   });
 });

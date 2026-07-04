@@ -1,58 +1,61 @@
 import { describe, it, expect } from 'vitest';
-import { MockClassifier } from '../src/ai/MockClassifier.js';
-import {
-  extractJsonObject,
-  parseClassification,
-  normalize,
-  enforceGrounding,
-  RawClassificationSchema,
-} from '../src/ai/schema.js';
-import type { ProblemCandidate, ProblemClassification } from '../src/types.js';
+import { MockMatcher } from '../src/ai/MockMatcher.js';
+import { extractJsonObject, parseJobMatch, normalize, RawJobMatchSchema } from '../src/ai/schema.js';
+import { DEFAULT_PREFERENCES } from '../src/profile/profileService.js';
+import type { JobPosting } from '../src/types.js';
 
-const SAMPLE: ProblemCandidate = {
-  id: 's1',
-  source: 'reddit',
-  sourceUrl: 'https://example.com/s1',
+const SAMPLE: JobPosting = {
+  id: 'j1',
+  source: 'rss',
+  sourceUrl: 'https://example.com/j1',
+  applyUrl: 'https://example.com/j1/apply',
   firstSeenAt: '2026-07-01T00:00:00.000Z',
-  title: 'How do small clinics reduce no-shows without paying for expensive software?',
-  body: `My friend runs a small clinic and most bookings happen on WhatsApp.
-Patients forget, cancel late, or simply do not show up.
-She uses a notebook and manual calls, but it wastes hours every week.
-Is there a simple way to manage this?`,
-  subreddit: 'smallbusiness',
+  title: 'Senior Angular Developer',
+  company: 'RemoteCo',
+  location: 'Cairo, Egypt',
+  description: 'Senior frontend engineer role using Angular, TypeScript and RxJS. Remote friendly.',
   language: 'en',
   contentHash: 'hash1',
 };
 
-describe('MockClassifier', () => {
-  it('classifies the clinic sample as a real problem meeting the expected thresholds', async () => {
-    const c = await new MockClassifier().classifyProblem(SAMPLE);
-    expect(c.is_problem).toBe(true);
-    expect(c.pain_score).toBeGreaterThanOrEqual(7);
-    expect(c.money_signal_score).toBeGreaterThanOrEqual(6);
-    expect(c.solo_feasibility_score).toBeGreaterThanOrEqual(7);
-    expect(c.possible_offer).not.toBeNull();
-    expect(c.manual_mvp).not.toBeNull();
-    expect(c.evidence_quote).not.toBeNull();
-  });
+const CV = 'Senior Angular engineer, 5 years, TypeScript, RxJS, NgRx. Based in Cairo, Egypt.';
 
-  it('grounds evidence_quote in the actual source text (never fabricated)', async () => {
-    const c = await new MockClassifier().classifyProblem(SAMPLE);
-    const source = `${SAMPLE.title}\n${SAMPLE.body}`.toLowerCase();
-    const quote = (c.evidence_quote ?? '').toLowerCase().replace(/…$/, '');
-    expect(quote.length).toBeGreaterThan(0);
-    expect(source).toContain(quote);
-  });
-
-  it('rejects empty/noise text', async () => {
-    const c = await new MockClassifier().classifyProblem({
-      ...SAMPLE,
-      title: 'check out my cat photo',
-      body: '',
+describe('MockMatcher', () => {
+  it('scores a strong Angular match highly with reasons and an apply url', async () => {
+    const m = await new MockMatcher().matchJob({
+      cvText: CV,
+      preferences: DEFAULT_PREFERENCES,
+      job: SAMPLE,
     });
-    expect(c.is_problem).toBe(false);
-    expect(c.evidence_quote).toBeNull();
-    expect(c.reject_reason).not.toBeNull();
+    expect(m.match_score).toBeGreaterThanOrEqual(55);
+    expect(m.geo_tier).toBe(1); // Cairo → Egypt
+    expect(m.reasons.length).toBeGreaterThan(0);
+    expect(m.apply_url).toBe('https://example.com/j1/apply');
+  });
+
+  it('flags an off-target posting with a low score and red flags', async () => {
+    const m = await new MockMatcher().matchJob({
+      cvText: CV,
+      preferences: DEFAULT_PREFERENCES,
+      job: {
+        ...SAMPLE,
+        title: 'Chief Accountant',
+        description: 'Bookkeeping and payroll in a factory.',
+        location: 'Mumbai, India',
+      },
+    });
+    expect(m.match_score).toBeLessThan(55);
+    expect(m.geo_tier).toBe(3);
+    expect(m.red_flags.length).toBeGreaterThan(0);
+  });
+
+  it('detects work mode from the posting text', async () => {
+    const m = await new MockMatcher().matchJob({
+      cvText: CV,
+      preferences: DEFAULT_PREFERENCES,
+      job: { ...SAMPLE, workModeRaw: undefined, description: 'Hybrid role, 3 days in office.' },
+    });
+    expect(m.work_mode).toBe('hybrid');
   });
 });
 
@@ -75,56 +78,46 @@ describe('extractJsonObject', () => {
   });
 });
 
-describe('parseClassification', () => {
+describe('parseJobMatch (schema validation)', () => {
   const validJson = JSON.stringify({
-    is_problem: 'true', // string boolean — should be coerced
-    pain_score: '8', // string number — should be coerced
-    money_signal_score: 7,
-    urgency_score: 6,
-    frequency_signal_score: 5,
-    solo_feasibility_score: 8,
-    egypt_fit_score: 5,
-    target_user: 'Small clinics',
-    problem_summary: 'No-shows waste time',
-    current_bad_solution: 'Notebook + WhatsApp',
-    possible_offer: 'Reminder setup',
-    product_type: ['service', 'software', 'not_a_real_type'], // unknown filtered out
-    manual_mvp: 'Sheet + WhatsApp',
-    next_action: 'Interview 5',
-    reject_reason: null,
-    evidence_quote: 'it wastes hours every week',
+    match_score: '82', // string number — should be coerced
+    geo_tier: 2,
+    work_mode: 'On-site', // loose casing/hyphen — should normalize
+    reasons: ['Angular match', 'Gulf salary band fits'],
+    red_flags: 'No visa info', // single string — should become a list
+    apply_url: 'https://example.com/apply',
   });
 
-  it('coerces, normalizes, and filters product_type', () => {
-    const c = parseClassification(validJson);
-    expect(c.is_problem).toBe(true);
-    expect(c.pain_score).toBe(8);
-    expect(c.product_type).toEqual(['service', 'software']);
-    expect(c.evidence_quote).toBe('it wastes hours every week');
+  it('coerces, normalizes and clamps the raw model output', () => {
+    const m = parseJobMatch(validJson);
+    expect(m.match_score).toBe(82);
+    expect(m.geo_tier).toBe(2);
+    expect(m.work_mode).toBe('onsite');
+    expect(m.reasons).toHaveLength(2);
+    expect(m.red_flags).toEqual(['No visa info']);
+    expect(m.apply_url).toBe('https://example.com/apply');
   });
 
-  it('throws on non-JSON text', () => {
-    expect(() => parseClassification('totally not json')).toThrow();
-  });
-});
-
-describe('enforceGrounding', () => {
-  it('downgrades an accepted problem that has no evidence_quote', () => {
-    const base = normalize(
-      RawClassificationSchema.parse({
-        is_problem: true,
-        pain_score: 9,
-        money_signal_score: 9,
-        urgency_score: 9,
-        frequency_signal_score: 9,
-        solo_feasibility_score: 9,
-        egypt_fit_score: 9,
-        evidence_quote: null,
+  it('clamps out-of-range scores and defaults bad tiers/modes', () => {
+    const m = normalize(
+      RawJobMatchSchema.parse({
+        match_score: 250,
+        geo_tier: 9,
+        work_mode: 'teleport',
+        reasons: null,
+        red_flags: null,
+        apply_url: '  ',
       }),
     );
-    expect(base.is_problem).toBe(true);
-    const grounded: ProblemClassification = enforceGrounding(base);
-    expect(grounded.is_problem).toBe(false);
-    expect(grounded.reject_reason).not.toBeNull();
+    expect(m.match_score).toBe(100);
+    expect(m.geo_tier).toBe(3);
+    expect(m.work_mode).toBe('unknown');
+    expect(m.reasons).toEqual([]);
+    expect(m.apply_url).toBeNull();
+  });
+
+  it('throws on non-JSON text and on schema mismatch', () => {
+    expect(() => parseJobMatch('totally not json')).toThrow();
+    expect(() => parseJobMatch('{"geo_tier": 1}')).toThrow(); // match_score missing
   });
 });

@@ -7,30 +7,32 @@ describe('parseEnv', () => {
     expect(env.NODE_ENV).toBe('development');
     expect(env.AI_PROVIDER).toBe('nararouter');
     expect(env.AI_BASE_URL).toBe('https://router.bynara.id/v1');
-    expect(env.DATABASE_URL).toBe('file:./data/problem-radar.db');
-    expect(env.DAILY_TOP_N).toBe(5);
+    expect(env.DATABASE_URL).toBe('file:./data/job-hunter.db');
+    expect(env.DAILY_TOP_N).toBe(10);
     expect(env.AI_MAX_CANDIDATES_PER_RUN).toBe(80);
-    expect(env.ENABLE_REDDIT).toBe(true);
-    expect(env.ENABLE_HN).toBe(false);
+    expect(env.ENABLE_RSS).toBe(true);
+    expect(env.ENABLE_GREENHOUSE).toBe(true);
+    expect(env.ENABLE_LEVER).toBe(false);
+    expect(env.ENABLE_APIFY).toBe(false);
     expect(env.AI_API_KEY).toBe('');
   });
 
   it('coerces numeric strings', () => {
-    const env = parseEnv({ MAX_POSTS_PER_SUBREDDIT: '12', DAILY_TOP_N: '3' });
-    expect(env.MAX_POSTS_PER_SUBREDDIT).toBe(12);
+    const env = parseEnv({ AI_MAX_CANDIDATES_PER_RUN: '12', DAILY_TOP_N: '3' });
+    expect(env.AI_MAX_CANDIDATES_PER_RUN).toBe(12);
     expect(env.DAILY_TOP_N).toBe(3);
   });
 
   it('parses loose booleans', () => {
-    expect(parseEnv({ ENABLE_HN: 'true' }).ENABLE_HN).toBe(true);
-    expect(parseEnv({ ENABLE_HN: '1' }).ENABLE_HN).toBe(true);
-    expect(parseEnv({ ENABLE_HN: 'yes' }).ENABLE_HN).toBe(true);
-    expect(parseEnv({ ENABLE_REDDIT: 'false' }).ENABLE_REDDIT).toBe(false);
-    expect(parseEnv({ ENABLE_REDDIT: 'off' }).ENABLE_REDDIT).toBe(false);
+    expect(parseEnv({ ENABLE_LEVER: 'true' }).ENABLE_LEVER).toBe(true);
+    expect(parseEnv({ ENABLE_LEVER: '1' }).ENABLE_LEVER).toBe(true);
+    expect(parseEnv({ ENABLE_LEVER: 'yes' }).ENABLE_LEVER).toBe(true);
+    expect(parseEnv({ ENABLE_RSS: 'false' }).ENABLE_RSS).toBe(false);
+    expect(parseEnv({ ENABLE_RSS: 'off' }).ENABLE_RSS).toBe(false);
   });
 
   it('rejects invalid values', () => {
-    expect(() => parseEnv({ MAX_POSTS_PER_SUBREDDIT: 'abc' })).toThrow();
+    expect(() => parseEnv({ DAILY_TOP_N: 'abc' })).toThrow();
     expect(() => parseEnv({ AI_BASE_URL: 'not-a-url' })).toThrow();
     expect(() => parseEnv({ NODE_ENV: 'staging' })).toThrow();
   });

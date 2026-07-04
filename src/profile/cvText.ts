@@ -26,8 +26,12 @@ function tidy(text: string): string {
 }
 
 async function fromPdf(buffer: Buffer): Promise<string> {
-  const pdfParse = require('pdf-parse') as (b: Buffer) => Promise<{ text: string }>;
-  const parsed = await pdfParse(buffer);
+  const pdfParse = require('pdf-parse') as (b: Uint8Array) => Promise<{ text: string }>;
+  // pdf.js reads bytes.buffer from offset 0 — pooled Buffers (byteOffset > 0) misparse,
+  // so hand it a zero-offset copy.
+  const data = new Uint8Array(buffer.byteLength);
+  data.set(buffer);
+  const parsed = await pdfParse(data);
   return parsed.text ?? '';
 }
 

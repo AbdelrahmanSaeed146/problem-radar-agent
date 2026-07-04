@@ -3,14 +3,17 @@ import Database from 'better-sqlite3';
 import { runMigrations } from '../src/storage/migrations.js';
 import { Repository } from '../src/storage/repository.js';
 import { parseEnv } from '../src/config/validateEnv.js';
-import { loadConfig, resetConfigCache } from '../src/config/loadConfig.js';
-import { getEnabledCollectors } from '../src/sources/registry.js';
-import { MockRedditClient } from '../src/sources/reddit/redditClient.js';
-import { MockClassifier } from '../src/ai/MockClassifier.js';
+import { loadConfig, resetConfigCache, type AppConfig } from '../src/config/loadConfig.js';
+import { getAllCollectors } from '../src/sources/registry.js';
+import { MockRssClient } from '../src/sources/rss/rssClient.js';
+import { MockGreenhouseClient } from '../src/sources/greenhouse/greenhouseClient.js';
+import { MockLeverClient } from '../src/sources/lever/leverClient.js';
+import { MockMatcher } from '../src/ai/MockMatcher.js';
 import { MockTelegramClient, type TelegramClient } from '../src/reports/telegramClient.js';
 import { runDailyPipeline, type DailyPipelineDeps } from '../src/pipeline/dailyPipeline.js';
-import type { AiClassifier } from '../src/ai/AiClassifier.js';
-import type { ProblemCandidate, ProblemClassification } from '../src/types.js';
+import { DEFAULT_PREFERENCES } from '../src/profile/profileService.js';
+import type { JobMatcher } from '../src/ai/JobMatcher.js';
+import type { JobMatch } from '../src/types.js';
 
 function freshDb(): Database.Database {
   const db = new Database(':memory:');
@@ -19,74 +22,93 @@ function freshDb(): Database.Database {
   return db;
 }
 
-function strong(quote: string): ProblemClassification {
+/** Deterministic config: 1 json + 1 rss feed, 1 greenhouse board, 1 lever board. */
+function testConfig(): AppConfig {
+  resetConfigCache();
+  const base = loadConfig();
   return {
-    is_problem: true,
-    pain_score: 9,
-    money_signal_score: 9,
-    urgency_score: 8,
-    frequency_signal_score: 7,
-    solo_feasibility_score: 9,
-    egypt_fit_score: 6,
-    target_user: 'small businesses',
-    problem_summary: 'A real, monetizable problem.',
-    current_bad_solution: 'spreadsheet',
-    possible_offer: 'a simple tool',
-    product_type: ['service'],
-    manual_mvp: 'Sheet + WhatsApp',
-    next_action: 'Interview 5',
-    reject_reason: null,
-    evidence_quote: quote,
+    ...base,
+    sources: {
+      ...base.sources,
+      rss: {
+        enabled: true,
+        feeds: [
+          { name: 'remoteok', type: 'json', url: 'https://remoteok.com/api', tags: ['remote'] },
+          { name: 'wwr', type: 'rss', url: 'https://example.com/feed.rss', tags: [] },
+        ],
+      },
+      greenhouse: { enabled: true, boards: ['careem'] },
+      lever: { enabled: true, boards: ['toptal'] },
+    },
+  };
+}
+
+const CV = 'Senior Angular engineer, TypeScript, RxJS. Cairo, Egypt.';
+
+function strongMatch(): JobMatch {
+  return {
+    match_score: 90,
+    geo_tier: 1,
+    work_mode: 'remote',
+    reasons: ['Perfect Angular fit'],
+    red_flags: [],
+    apply_url: 'https://example.com/apply',
   };
 }
 
 function baseDeps(db: Database.Database, over: Partial<DailyPipelineDeps> = {}): DailyPipelineDeps {
-  const env = parseEnv({});
-  resetConfigCache();
-  const config = loadConfig();
+  const env = parseEnv({ ENABLE_LEVER: 'true' });
+  const config = testConfig();
   return {
     env,
     config,
     repo: new Repository(db),
-    collectors: getEnabledCollectors(env, { redditClient: new MockRedditClient() }),
-    classifier: new MockClassifier(),
+    collectors: getAllCollectors(env, {
+      rssClient: new MockRssClient(),
+      greenhouseClient: new MockGreenhouseClient(),
+      leverClient: new MockLeverClient(),
+    }).filter((c) => c.enabled),
+    matcher: new MockMatcher(),
     telegram: new MockTelegramClient(),
+    cvText: CV,
+    preferences: DEFAULT_PREFERENCES,
     since: new Date(Date.now() - 48 * 3600 * 1000),
     ...over,
   };
 }
 
 describe('runDailyPipeline (end-to-end, mocks)', () => {
-  it('collects, persists, classifies, reports Top N and sends Telegram', async () => {
+  // Mock fixtures: rss 3 collected / 2 kept; greenhouse 2 / 1; lever 1 / 1.
+  it('collects, persists, matches, reports Top N and sends Telegram', async () => {
     const db = freshDb();
     const telegram = new MockTelegramClient();
     const deps = baseDeps(db, { telegram });
 
     const summary = await runDailyPipeline(deps);
 
-    expect(summary.collected).toBe(7);
-    expect(summary.kept).toBe(2);
-    expect(summary.inserted).toBe(2);
-    expect(summary.classified).toBe(2);
+    expect(summary.collected).toBe(6);
+    expect(summary.kept).toBe(4);
+    expect(summary.inserted).toBe(4);
+    expect(summary.matched).toBe(4);
     expect(summary.reported).toBeGreaterThanOrEqual(1);
     expect(summary.telegramSent).toBe(true);
 
-    // classifications persisted with evidence_quote
+    // matches persisted with reasons + tier
     const rows = db
-      .prepare('SELECT is_problem, evidence_quote FROM classifications')
-      .all() as Array<{ is_problem: number; evidence_quote: string | null }>;
-    expect(rows).toHaveLength(2);
-    expect(rows.some((r) => r.is_problem === 1 && r.evidence_quote)).toBe(true);
+      .prepare('SELECT match_score, geo_tier, reasons FROM job_matches')
+      .all() as Array<{ match_score: number; geo_tier: number; reasons: string }>;
+    expect(rows).toHaveLength(4);
+    expect(rows.every((r) => [1, 2, 3].includes(r.geo_tier))).toBe(true);
+    expect(rows.some((r) => (JSON.parse(r.reasons) as string[]).length > 0)).toBe(true);
 
     // report saved and marked sent
     const report = db
       .prepare('SELECT body, sent_to_telegram FROM reports WHERE id = ?')
       .get(summary.reportId) as { body: string; sent_to_telegram: number };
     expect(report.sent_to_telegram).toBe(1);
-    expect(report.body).toContain('Problem Radar');
-    expect(report.body).toContain('Score:');
-    expect(report.body).toContain('Evidence:');
-    expect(report.body).toContain('Source:');
+    expect(report.body).toContain('Job Matches');
+    expect(report.body).toContain('Apply:');
+    expect(report.body).toMatch(/\[T[123]/); // tier badge
     expect(telegram.sent.length).toBeGreaterThanOrEqual(1);
 
     // run marked success
@@ -97,7 +119,7 @@ describe('runDailyPipeline (end-to-end, mocks)', () => {
     db.close();
   });
 
-  it('does not reprocess on a second run and sends "No strong findings" message', async () => {
+  it('does not reprocess on a second run and sends "No strong job matches" message', async () => {
     const db = freshDb();
     await runDailyPipeline(baseDeps(db));
 
@@ -105,13 +127,13 @@ describe('runDailyPipeline (end-to-end, mocks)', () => {
     const second = await runDailyPipeline(baseDeps(db, { telegram }));
 
     expect(second.inserted).toBe(0); // dedup at storage
-    expect(second.classified).toBe(0); // nothing left unclassified
+    expect(second.matched).toBe(0); // nothing left unmatched
     expect(second.reported).toBe(0);
     expect(second.telegramSent).toBe(true);
-    expect(telegram.sent[0]).toContain('No strong findings today');
+    expect(telegram.sent[0]).toContain('No strong job matches');
 
     const count = db.prepare('SELECT COUNT(*) AS n FROM source_items').get() as { n: number };
-    expect(count.n).toBe(2);
+    expect(count.n).toBe(4);
     db.close();
   });
 
@@ -136,40 +158,52 @@ describe('runDailyPipeline (end-to-end, mocks)', () => {
     db.close();
   });
 
-  it('downgrades accepted problems whose evidence_quote is not grounded', async () => {
+  it('one failing posting does not crash the run', async () => {
     const db = freshDb();
-    const ungrounded: AiClassifier = {
+    let calls = 0;
+    const flaky: JobMatcher = {
       provider: 'stub',
       model: 'stub',
-      classifyProblem: () =>
-        Promise.resolve(strong('A QUOTE THAT APPEARS IN NO POST WHATSOEVER 0xZZ')),
+      matchJob: () => {
+        calls += 1;
+        return calls === 1
+          ? Promise.reject(new Error('boom'))
+          : Promise.resolve(strongMatch());
+      },
     };
-    const summary = await runDailyPipeline(baseDeps(db, { classifier: ungrounded }));
+    const summary = await runDailyPipeline(baseDeps(db, { matcher: flaky }));
 
-    expect(summary.classified).toBe(2);
-    expect(summary.reported).toBe(0); // all downgraded -> none qualify
-    const rows = db
-      .prepare('SELECT is_problem FROM classifications')
-      .all() as Array<{ is_problem: number }>;
-    expect(rows.every((r) => r.is_problem === 0)).toBe(true);
+    expect(summary.matchErrors).toBe(1);
+    expect(summary.matched).toBe(3); // the other postings still matched
+    expect(summary.reported).toBeGreaterThanOrEqual(1);
     db.close();
   });
 
-  it('one failing candidate does not crash the run', async () => {
+  it('ranks Egypt-located jobs above equal international matches (geo ladder)', async () => {
     const db = freshDb();
-    const flaky: AiClassifier = {
+    const flat: JobMatcher = {
       provider: 'stub',
       model: 'stub',
-      classifyProblem: (input: ProblemCandidate) =>
-        input.id.includes('eee555')
-          ? Promise.reject(new Error('boom'))
-          : Promise.resolve(strong('manual process in a spreadsheet')),
+      matchJob: ({ job }) =>
+        Promise.resolve({ ...strongMatch(), geo_tier: 3, apply_url: job.sourceUrl }),
     };
-    const summary = await runDailyPipeline(baseDeps(db, { classifier: flaky }));
+    await runDailyPipeline(baseDeps(db, { matcher: flat }));
 
-    expect(summary.classifyErrors).toBe(1);
-    expect(summary.classified).toBe(1); // the other candidate still classified
-    expect(summary.reported).toBeGreaterThanOrEqual(1);
+    const rows = db
+      .prepare(
+        `SELECT s.location, m.geo_tier, m.final_score
+         FROM job_matches m JOIN source_items s ON s.id = m.source_item_id
+         ORDER BY m.final_score DESC`,
+      )
+      .all() as Array<{ location: string | null; geo_tier: number; final_score: number }>;
+    const egypt = rows.filter((r) => (r.location ?? '').includes('Egypt'));
+    const intl = rows.filter((r) => (r.location ?? '').toLowerCase().includes('worldwide'));
+    expect(egypt.length).toBeGreaterThan(0);
+    expect(intl.length).toBeGreaterThan(0);
+    expect(egypt.every((r) => r.geo_tier === 1)).toBe(true);
+    expect(Math.min(...egypt.map((r) => r.final_score))).toBeGreaterThan(
+      Math.max(...intl.map((r) => r.final_score)),
+    );
     db.close();
   });
 });

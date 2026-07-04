@@ -6,27 +6,29 @@ describe('loadConfig', () => {
     resetConfigCache();
     const cfg = loadConfig();
 
-    expect(cfg.keywords.include.en.length).toBeGreaterThan(0);
+    expect(cfg.keywords.include.en).toContain('angular');
     expect(cfg.keywords.include.ar.length).toBeGreaterThan(0);
 
-    expect(cfg.exclude.exclude).toContain('politics');
+    expect(cfg.exclude.exclude).toContain('commission only');
 
-    expect(cfg.sources.reddit.enabled).toBe(true);
-    expect(cfg.sources.reddit.subreddits).toContain('Egypt');
+    // Config-driven sources: seeded feeds + boards exist without code changes.
+    expect(cfg.sources.rss?.enabled).toBe(true);
+    expect(cfg.sources.rss?.feeds.map((f) => f.name)).toContain('remoteok');
+    expect(cfg.sources.rss?.feeds.map((f) => f.name)).toContain('weworkremotely');
+    expect(cfg.sources.greenhouse?.boards).toContain('careem');
+    expect(cfg.sources.lever?.boards).toContain('toptal');
 
-    expect(cfg.scoring.maxDailyFindings).toBe(5);
+    expect(cfg.scoring.maxDailyFindings).toBeGreaterThan(0);
   });
 
-  it('has scoring weights that sum to ~1', () => {
+  it('defines the three-tier geo ladder with descending weights', () => {
     resetConfigCache();
-    const w = loadConfig().scoring.weights;
-    const sum =
-      w.pain_score +
-      w.money_signal_score +
-      w.urgency_score +
-      w.frequency_signal_score +
-      w.solo_feasibility_score +
-      w.egypt_fit_score;
-    expect(sum).toBeCloseTo(1, 5);
+    const s = loadConfig().scoring;
+    expect(s.tiers.tier1.countries).toContain('egypt');
+    expect(s.tiers.tier2.countries).toContain('saudi');
+    expect(s.tiers.tier1.weight).toBeGreaterThan(s.tiers.tier2.weight);
+    expect(s.tiers.tier2.weight).toBeGreaterThan(s.tiers.tier3.weight);
+    expect(s.boostKeywords).toContain('angular');
+    expect(s.minMatchScoreForReport).toBeGreaterThan(0);
   });
 });

@@ -2,7 +2,7 @@
   "tiers": {
     "tier1": {
       "weight": 1.0,
-      "countries": ["egypt", "eg", "cairo", "giza", "alexandria", "مصر", "القاهرة"]
+      "countries": ["egypt", "cairo", "giza", "alexandria", "مصر", "القاهرة"]
     },
     "tier2": {
       "weight": 0.9,
