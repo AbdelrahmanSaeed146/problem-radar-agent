@@ -1,58 +1,59 @@
 /**
  * `npm run test:ai`
  *
- * Sends ONE sample post through the classifier and prints the result.
+ * Sends ONE sample job posting through the matcher and prints the result.
  *
  * Provider selection:
- *   - `--mock`  : force the offline MockClassifier (no API key needed).
+ *   - `--mock`  : force the offline MockMatcher (no API key needed).
  *   - `--real`  : force NaraRouter (requires AI_API_KEY).
  *   - default   : NaraRouter if AI_API_KEY is set, otherwise Mock.
  *
- * Invalid JSON from the model does NOT crash the process (safeClassify).
+ * Invalid JSON from the model does NOT crash the process (safeMatch).
  */
 import { createHash } from 'node:crypto';
 import { getEnv, requireEnv } from '../config/validateEnv.js';
 import { logger } from '../util/logger.js';
-import { MockClassifier } from '../ai/MockClassifier.js';
-import { NaraRouterClassifier } from '../ai/NaraRouterClassifier.js';
-import { safeClassify, type AiClassifier } from '../ai/AiClassifier.js';
-import type { ProblemCandidate, ProblemClassification } from '../types.js';
+import { MockMatcher } from '../ai/MockMatcher.js';
+import { NaraRouterMatcher } from '../ai/NaraRouterMatcher.js';
+import { safeMatch, type JobMatcher } from '../ai/JobMatcher.js';
+import { ProfileService } from '../profile/profileService.js';
+import type { JobMatch, JobPosting } from '../types.js';
 
-const SAMPLE_TITLE = 'How do small clinics reduce no-shows without paying for expensive software?';
-const SAMPLE_BODY = `My friend runs a small clinic and most bookings happen on WhatsApp.
-Patients forget, cancel late, or simply do not show up.
-She uses a notebook and manual calls, but it wastes hours every week.
-Is there a simple way to manage this?`;
+const SAMPLE_TITLE = 'Senior Frontend Engineer (Angular)';
+const SAMPLE_DESCRIPTION = `We are a Dubai-based fintech looking for a senior Angular engineer.
+Stack: Angular 17, TypeScript, RxJS, NgRx. Hybrid (3 days onsite in Dubai) or fully remote for
+exceptional candidates. Visa sponsorship available for MENA candidates.`;
 
-function buildSampleCandidate(): ProblemCandidate {
-  const contentHash = createHash('sha256').update(`reddit|${SAMPLE_TITLE}`).digest('hex');
+function buildSampleJob(): JobPosting {
+  const contentHash = createHash('sha256').update(`manual|${SAMPLE_TITLE}`).digest('hex');
   return {
-    id: 'sample-clinic-no-shows',
-    source: 'reddit',
-    sourceUrl: 'https://example.com/sample',
+    id: 'sample-angular-dubai',
+    source: 'manual',
+    sourceUrl: 'https://example.com/sample-job',
     firstSeenAt: '2026-07-01T00:00:00.000Z',
     title: SAMPLE_TITLE,
-    body: SAMPLE_BODY,
-    subreddit: 'smallbusiness',
+    company: 'Gulf Fintech',
+    location: 'Dubai, UAE',
+    description: SAMPLE_DESCRIPTION,
     language: 'en',
     contentHash,
   };
 }
 
-function pickClassifier(): AiClassifier {
+function pickMatcher(): JobMatcher {
   const args = process.argv.slice(2);
   const env = getEnv();
   const forceMock = args.includes('--mock');
   const forceReal = args.includes('--real');
 
   if (forceMock) {
-    logger.info('Using MockClassifier (--mock).');
-    return new MockClassifier();
+    logger.info('Using MockMatcher (--mock).');
+    return new MockMatcher();
   }
   if (forceReal || env.AI_API_KEY.trim() !== '') {
     requireEnv(env, ['AI_API_KEY']);
-    logger.info('Using NaraRouterClassifier.', { baseURL: env.AI_BASE_URL, model: env.AI_MODEL });
-    return new NaraRouterClassifier(
+    logger.info('Using NaraRouterMatcher.', { baseURL: env.AI_BASE_URL, model: env.AI_MODEL });
+    return new NaraRouterMatcher(
       {
         apiKey: env.AI_API_KEY,
         baseURL: env.AI_BASE_URL,
@@ -63,31 +64,17 @@ function pickClassifier(): AiClassifier {
     );
   }
 
-  logger.warn(
-    'No AI_API_KEY set — falling back to MockClassifier. Use --real to force NaraRouter.',
-  );
-  return new MockClassifier();
+  logger.warn('No AI_API_KEY set — falling back to MockMatcher. Use --real to force NaraRouter.');
+  return new MockMatcher();
 }
 
-/** A loose "is this quote grounded in the source text?" check for the demo. */
-function isGrounded(quote: string, source: string): boolean {
-  const norm = (s: string) => s.toLowerCase().replace(/…$/, '').trim();
-  return norm(source).includes(norm(quote).slice(0, 40));
-}
-
-function printChecklist(c: ProblemClassification, sourceText: string): void {
+function printChecklist(m: JobMatch): void {
   const checks: Array<[string, boolean]> = [
-    ['is_problem === true', c.is_problem === true],
-    ['pain_score >= 7', c.pain_score >= 7],
-    ['money_signal_score >= 6', c.money_signal_score >= 6],
-    ['solo_feasibility_score >= 7', c.solo_feasibility_score >= 7],
-    ['possible_offer is not null', c.possible_offer !== null],
-    ['manual_mvp is not null', c.manual_mvp !== null],
-    ['evidence_quote is not null', c.evidence_quote !== null],
-    [
-      'evidence_quote is grounded in text',
-      c.evidence_quote !== null && isGrounded(c.evidence_quote, sourceText),
-    ],
+    ['match_score in 0–100', m.match_score >= 0 && m.match_score <= 100],
+    ['geo_tier is 1|2|3', [1, 2, 3].includes(m.geo_tier)],
+    ['work_mode is valid', ['remote', 'onsite', 'hybrid', 'unknown'].includes(m.work_mode)],
+    ['at least one reason', m.reasons.length > 0],
+    ['apply_url present', m.apply_url !== null],
   ];
   logger.info('Sample expectation checklist:');
   for (const [label, pass] of checks) {
@@ -96,21 +83,25 @@ function printChecklist(c: ProblemClassification, sourceText: string): void {
 }
 
 async function main(): Promise<void> {
-  const candidate = buildSampleCandidate();
-  const classifier = pickClassifier();
-  const sourceText = [candidate.title, candidate.body ?? ''].join('\n');
+  const job = buildSampleJob();
+  const matcher = pickMatcher();
+  const profile = new ProfileService();
 
-  const result = await safeClassify(classifier, candidate);
+  const result = await safeMatch(matcher, {
+    cvText: profile.getCvText() || 'Senior Angular engineer, 5+ years, Cairo, Egypt.',
+    preferences: profile.getPreferences(),
+    job,
+  });
 
   if (!result.ok) {
-    logger.error('Classification failed (handled safely, no crash).', { error: result.error });
+    logger.error('Match failed (handled safely, no crash).', { error: result.error });
     process.exitCode = 1;
     return;
   }
 
-  logger.info(`Classification from provider="${classifier.provider}" model="${classifier.model}":`);
-  console.log(JSON.stringify(result.classification, null, 2));
-  printChecklist(result.classification, sourceText);
+  logger.info(`Match from provider="${matcher.provider}" model="${matcher.model}":`);
+  console.log(JSON.stringify(result.match, null, 2));
+  printChecklist(result.match);
 }
 
 main().catch((err) => {

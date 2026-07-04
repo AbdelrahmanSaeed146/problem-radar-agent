@@ -1,4 +1,4 @@
-// Manual import: paste raw text → parse → classify → score → appears in Problems.
+// Manual import: paste a job posting → parse → match → rank → appears in Jobs.
 import { api } from '../api.js';
 import { getMeta, refreshStats } from '../store.js';
 import { t } from '../i18n.js';
@@ -14,7 +14,7 @@ export async function render(root) {
     types.map((ty) => h('option', { value: ty.value }, ty.label)),
   );
   const urlInput = h('input', { type: 'text', placeholder: t('import.urlPh') });
-  const tagsInput = h('input', { type: 'text', placeholder: t('import.tagsPh') });
+  const companyInput = h('input', { type: 'text', placeholder: t('import.companyPh') });
   const textArea = h('textarea', { placeholder: t('import.rawPh'), style: 'min-height:200px' });
   const splitChk = h('input', { type: 'checkbox', checked: true });
   const resultBox = h('div', {});
@@ -32,7 +32,7 @@ export async function render(root) {
       const res = await api.import({
         sourceType: typeSel.value,
         url: urlInput.value.trim(),
-        tags: tagsInput.value.trim(),
+        company: companyInput.value.trim(),
         rawText,
         splitEntries: splitChk.checked,
       });
@@ -40,10 +40,10 @@ export async function render(root) {
         h(
           'div',
           { class: 'result-line ok' },
-          `✓ ${t('import.result', { p: res.parsed, i: res.inserted, s: res.skippedDuplicates, c: res.classified, r: res.reportable })}`,
+          `✓ ${t('import.result', { p: res.parsed, i: res.inserted, s: res.skippedDuplicates, c: res.matched, r: res.reportable })}`,
         ),
         h('div', { class: 'row', style: 'margin-top:10px' }, [
-          h('a', { class: 'btn sm primary', href: '#/problems' }, t('common.viewInProblems')),
+          h('a', { class: 'btn sm primary', href: '#/jobs' }, t('common.viewInJobs')),
         ]),
       );
       textArea.value = '';
@@ -65,7 +65,7 @@ export async function render(root) {
       h('div', { class: 'filters' }, [
         h('label', { class: 'field' }, [t('import.sourceType'), typeSel]),
         h('label', { class: 'field' }, [t('import.sourceUrl'), urlInput]),
-        h('label', { class: 'field' }, [t('import.tags'), tagsInput]),
+        h('label', { class: 'field' }, [t('import.company'), companyInput]),
       ]),
       h('label', { class: 'field', style: 'margin-top:6px' }, [t('import.rawText'), textArea]),
       h('div', { class: 'row', style: 'margin-top:12px' }, [

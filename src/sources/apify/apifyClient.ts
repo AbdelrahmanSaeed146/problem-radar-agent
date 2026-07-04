@@ -144,18 +144,19 @@ export class MockApifyClient implements ApifyClient {
   ): Promise<{ items: unknown[]; meta: ApifyRunMeta }> {
     const items: unknown[] = [
       {
-        text: 'The booking system here is a nightmare — I waste hours every week fixing double bookings manually and would pay for something better.',
-        title: 'Customer review',
-        url: 'https://example.com/review/1',
-        name: 'A. Customer',
-        stars: 2,
+        title: 'Senior Angular Developer',
+        company: 'Gulf Fintech Co',
+        location: 'Riyadh, Saudi Arabia',
+        description: 'Angular 17 + TypeScript, hybrid work, relocation package available.',
+        url: 'https://example.com/jobs/1',
+        salary: 'SAR 25k–35k',
       },
       {
-        text: 'Great service, no complaints.',
-        title: 'Customer review',
-        url: 'https://example.com/review/2',
-        name: 'B. Customer',
-        stars: 5,
+        title: 'Frontend Engineer (Angular)',
+        company: 'Cairo SaaS',
+        location: 'Cairo, Egypt',
+        description: 'Build our dashboard with Angular, RxJS and NgRx. Onsite in Maadi.',
+        url: 'https://example.com/jobs/2',
       },
     ];
     return Promise.resolve({

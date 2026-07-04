@@ -1,10 +1,10 @@
 /**
  * `npm run run:daily`
  *
- * Runs the full daily pipeline locally.
+ * Runs the full daily job-hunt pipeline locally.
  *
  * Modes:
- *   --mock      : force all offline (mock Reddit, mock classifier, mock Telegram).
+ *   --mock      : force all offline (mock feeds, mock matcher, mock Telegram).
  *   --real      : force all live services (requires every credential).
  *   --hours=N   : collection look-back window (default 48).
  *   default     : use a live service where its credentials exist, otherwise mock
@@ -17,8 +17,9 @@ import { openDb } from '../storage/db.js';
 import { runMigrations } from '../storage/migrations.js';
 import { Repository } from '../storage/repository.js';
 import { getEnabledCollectors } from '../sources/registry.js';
-import { buildClassifier, buildRedditClient, buildTelegram } from '../pipeline/clients.js';
+import { buildMatcher, buildTelegram } from '../pipeline/clients.js';
 import { runDailyPipeline } from '../pipeline/dailyPipeline.js';
+import { ProfileService } from '../profile/profileService.js';
 
 function parseHours(): number {
   const arg = process.argv.find((a) => a.startsWith('--hours='));
@@ -35,20 +36,21 @@ async function main(): Promise<void> {
   const mode = { mock: args.includes('--mock'), real: args.includes('--real') };
   const hours = parseHours();
 
-  const classifier = buildClassifier(env, mode);
-  const redditClient = buildRedditClient(env, mode);
+  const matcher = buildMatcher(env, mode);
   const telegram = buildTelegram(env, mode);
+  const profile = new ProfileService();
 
   const db = openDb(env.DATABASE_URL);
   runMigrations(db);
   const repo = new Repository(db);
-  const collectors = getEnabledCollectors(env, { redditClient });
+  const collectors = getEnabledCollectors(env);
   const since = new Date(Date.now() - hours * 3600 * 1000);
 
   logger.info('Starting daily run', {
     sinceHours: hours,
     collectors: collectors.map((c) => c.name),
-    classifier: `${classifier.provider}:${classifier.model}`,
+    matcher: `${matcher.provider}:${matcher.model}`,
+    cvChars: profile.getCvText().length,
   });
 
   try {
@@ -57,8 +59,10 @@ async function main(): Promise<void> {
       config,
       repo,
       collectors,
-      classifier,
+      matcher,
       telegram,
+      cvText: profile.getCvText(),
+      preferences: profile.getPreferences(),
       since,
     });
     logger.info('Daily run complete', summary);

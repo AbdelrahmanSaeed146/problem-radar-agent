@@ -11,11 +11,11 @@
  *   - Never log secret values.
  */
 import type { Env } from '../config/validateEnv.js';
-import { NaraRouterClassifier } from '../ai/NaraRouterClassifier.js';
-import { RedditHttpClient } from '../sources/reddit/redditClient.js';
-import type { ProblemCandidate } from '../types.js';
+import { NaraRouterMatcher } from '../ai/NaraRouterMatcher.js';
+import { DEFAULT_PREFERENCES } from '../profile/profileService.js';
+import type { JobPosting } from '../types.js';
 
-export type TestService = 'ai' | 'reddit' | 'telegram' | 'apify';
+export type TestService = 'ai' | 'telegram' | 'apify';
 
 export type TestResult = {
   service: TestService;
@@ -35,7 +35,7 @@ async function testAi(env: Env): Promise<TestResult> {
     return { service: 'ai', ok: false, stub: true, reason: 'No AI API key configured.' };
   }
   try {
-    const classifier = new NaraRouterClassifier(
+    const matcher = new NaraRouterMatcher(
       {
         apiKey: env.AI_API_KEY,
         baseURL: env.AI_BASE_URL,
@@ -45,41 +45,21 @@ async function testAi(env: Env): Promise<TestResult> {
       },
       env.AI_PROVIDER,
     );
-    const probe: ProblemCandidate = {
+    const probe: JobPosting = {
       id: 'connection-test',
       source: 'manual',
       sourceUrl: 'manual:test',
       firstSeenAt: '1970-01-01T00:00:00.000Z',
-      title: 'Connection test',
-      body: 'I waste hours every week doing this manually in a spreadsheet and would pay for a fix.',
+      title: 'Senior Angular Developer (connection test)',
+      company: 'TestCo',
+      location: 'Cairo, Egypt',
+      description: 'Angular + TypeScript role, remote friendly.',
       contentHash: 'connection-test',
     };
-    await classifier.classifyProblem(probe);
+    await matcher.matchJob({ cvText: 'Senior Angular engineer.', preferences: DEFAULT_PREFERENCES, job: probe });
     return { service: 'ai', ok: true, detail: `${env.AI_PROVIDER}:${env.AI_MODEL} responded.` };
   } catch (err) {
     return { service: 'ai', ok: false, reason: errMessage(err) };
-  }
-}
-
-async function testReddit(env: Env): Promise<TestResult> {
-  if (env.REDDIT_CLIENT_ID.trim() === '' || env.REDDIT_CLIENT_SECRET.trim() === '') {
-    return {
-      service: 'reddit',
-      ok: false,
-      stub: true,
-      reason: 'No Reddit client id/secret configured.',
-    };
-  }
-  try {
-    const client = new RedditHttpClient({
-      clientId: env.REDDIT_CLIENT_ID,
-      clientSecret: env.REDDIT_CLIENT_SECRET,
-      userAgent: env.REDDIT_USER_AGENT,
-    });
-    const { posts } = await client.getNewPosts('test', 1);
-    return { service: 'reddit', ok: true, detail: `OAuth ok; fetched ${posts.length} post(s).` };
-  } catch (err) {
-    return { service: 'reddit', ok: false, reason: errMessage(err) };
   }
 }
 
@@ -139,8 +119,6 @@ export function runConnectionTest(service: TestService, env: Env): Promise<TestR
   switch (service) {
     case 'ai':
       return testAi(env);
-    case 'reddit':
-      return testReddit(env);
     case 'telegram':
       return testTelegram(env);
     case 'apify':

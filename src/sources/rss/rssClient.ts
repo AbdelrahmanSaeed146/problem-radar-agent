@@ -100,28 +100,54 @@ function pickTags(obj: Record<string, unknown>): string[] | undefined {
   return undefined;
 }
 
-/** Parse a JSON job-feed array into raw items. Exposed for tests. */
-export function parseJsonFeed(json: unknown): RawJobItem[] {
-  if (!Array.isArray(json)) return [];
+/** Some feeds wrap the list (Ashby/Workable/Himalayas: {jobs|results|data: [...]}). */
+function unwrapList(json: unknown): unknown[] {
+  if (Array.isArray(json)) return json;
+  if (json && typeof json === 'object') {
+    const obj = json as Record<string, unknown>;
+    for (const key of ['jobs', 'results', 'data', 'items']) {
+      if (Array.isArray(obj[key])) return obj[key] as unknown[];
+    }
+  }
+  return [];
+}
+
+/** Parse a JSON job-feed (bare array or wrapped) into raw items. Exposed for tests. */
+export function parseJsonFeed(json: unknown, feedName?: string): RawJobItem[] {
   const items: RawJobItem[] = [];
-  for (const raw of json) {
+  for (const raw of unwrapList(json)) {
     if (!raw || typeof raw !== 'object') continue;
     const obj = raw as Record<string, unknown>;
     const title = pick(obj, ['position', 'title', 'name', 'jobTitle']);
-    const url = pick(obj, ['url', 'link', 'applyUrl', 'apply_url']);
+    const url = pick(obj, [
+      'url',
+      'link',
+      'jobUrl',
+      'hostedUrl',
+      'absolute_url',
+      'applyUrl',
+      'apply_url',
+      'shortlink',
+    ]);
     // Skip metadata rows (RemoteOK's first element has neither position nor url).
     if (!title || !url) continue;
+    const city = pick(obj, ['city']);
+    const country = pick(obj, ['country']);
     items.push({
-      externalId: pick(obj, ['id', 'slug']),
+      externalId: pick(obj, ['id', 'slug', 'shortcode']),
       title,
-      company: pick(obj, ['company', 'companyName', 'employer']),
-      location: pick(obj, ['location', 'candidate_required_location', 'region']),
-      description: pick(obj, ['description', 'summary', 'content']),
+      company: pick(obj, ['company', 'companyName', 'employer']) ?? feedName,
+      location:
+        pick(obj, ['location', 'candidate_required_location', 'region']) ??
+        (city || country ? [city, country].filter(Boolean).join(', ') : undefined),
+      description: pick(obj, ['description', 'descriptionPlain', 'summary', 'content']),
       url,
-      applyUrl: pick(obj, ['apply_url', 'applyUrl']),
+      applyUrl: pick(obj, ['apply_url', 'applyUrl', 'application_url']),
       tags: pickTags(obj),
       salary: pick(obj, ['salary', 'salary_range']),
-      publishedAt: normalizeDate(pick(obj, ['date', 'pubDate', 'created_at', 'publication_date'])),
+      publishedAt: normalizeDate(
+        pick(obj, ['date', 'pubDate', 'created_at', 'publication_date', 'publishedAt', 'published_on']),
+      ),
     });
   }
   return items;
@@ -142,7 +168,7 @@ export class HttpRssClient implements RssClient {
     }
     const items =
       feed.type === 'json'
-        ? parseJsonFeed((await res.json()) as unknown)
+        ? parseJsonFeed((await res.json()) as unknown, feed.name)
         : parseRssXml(await res.text());
     logger.debug('Fetched feed', { feed: feed.name, type: feed.type, count: items.length });
     return items;

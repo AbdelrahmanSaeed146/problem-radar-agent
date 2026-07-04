@@ -1,28 +1,27 @@
 /**
- * Apify actor registry — one entry per supported adapter.
+ * Apify actor registry — one entry per supported job-board adapter, all PAID and
+ * OFF by default (spend-guarded via ENABLE_APIFY + per-actor flags).
  *
- * Each actor has a DISTINCT input builder (no one-shape-fits-all input) plus a
- * normalizer that maps its dataset items to ProblemCandidate. Actor ids and
- * per-actor params come from config/apify.json so they can be tuned without code
- * changes. `buildInput` also reports readiness so the UI can show a clear
- * "missing configuration" message instead of running a mis-configured actor.
+ * Each actor has a DISTINCT input builder plus a normalizer that maps its
+ * dataset items to JobPosting. Actor ids and per-actor params come from
+ * config/apify.json so they can be tuned without code changes. `buildInput`
+ * reports readiness so the UI shows a clear "missing configuration" message
+ * instead of running a mis-configured actor.
  *
- * NOTE: real actor output shapes vary between actors/versions; the normalizers
- * are intentionally tolerant (they probe several common field names).
+ * NOTE: real actor output shapes vary between actors/versions; the normalizer
+ * is intentionally tolerant (it probes several common field names).
  */
 import type { ApifyActorsConfig } from '../../config/loadConfig.js';
-import { detectLanguage, makeContentHash, makeSnippet } from '../../util/text.js';
-import type { ProblemCandidate } from '../../types.js';
+import { toJobPosting, type RawJobItem } from '../normalize.js';
+import type { JobPosting } from '../../types.js';
 
-export type ApifyActorKey =
-  'google_maps' | 'facebook_public' | 'google_trends' | 'youtube' | 'product_reviews';
+export type ApifyActorKey = 'linkedin_jobs' | 'wuzzuf' | 'bayt' | 'indeed';
 
 export type ApifyEnvFlag =
-  | 'ENABLE_APIFY_GOOGLE_MAPS'
-  | 'ENABLE_APIFY_FACEBOOK_PUBLIC'
-  | 'ENABLE_APIFY_GOOGLE_TRENDS'
-  | 'ENABLE_APIFY_YOUTUBE'
-  | 'ENABLE_APIFY_PRODUCT_REVIEWS';
+  | 'ENABLE_APIFY_LINKEDIN'
+  | 'ENABLE_APIFY_WUZZUF'
+  | 'ENABLE_APIFY_BAYT'
+  | 'ENABLE_APIFY_INDEED';
 
 export type BuiltInput = {
   actorId: string;
@@ -34,13 +33,13 @@ export type BuiltInput = {
 
 export type ApifyActorDef = {
   key: ApifyActorKey;
-  /** Source name used in the DB + Sources page, e.g. 'apify_google_maps'. */
+  /** Source name used in the DB + Sources page, e.g. 'apify_linkedin'. */
   sourceName: string;
   label: string;
   flag: ApifyEnvFlag;
   defaultActorId: string;
   buildInput(cfg: Record<string, unknown>): BuiltInput;
-  normalize(items: unknown[], sourceName: string): ProblemCandidate[];
+  normalize(items: unknown[], sourceName: string): JobPosting[];
 };
 
 // ---- small cfg readers -----------------------------------------------------
@@ -63,204 +62,122 @@ function pick(obj: Record<string, unknown>, keys: string[]): string | undefined 
   }
   return undefined;
 }
-function pickNum(obj: Record<string, unknown>, keys: string[]): number | undefined {
-  for (const k of keys) {
-    const val = obj[k];
-    if (typeof val === 'number' && Number.isFinite(val)) return val;
-  }
-  return undefined;
-}
 
-/** Shared, tolerant item→candidate mapping used by most actors. */
-function toCandidate(sourceName: string, raw: unknown): ProblemCandidate | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const obj = raw as Record<string, unknown>;
-  const body =
-    pick(obj, [
-      'text',
-      'reviewText',
-      'review',
-      'comment',
-      'commentText',
-      'content',
-      'postText',
-      'message',
-      'snippet',
-      'description',
-      'reviewDescription',
-    ]) ?? '';
-  const title =
-    pick(obj, ['title', 'name', 'query', 'term', 'author', 'pageName']) ??
-    (body ? (body.split('\n')[0]?.slice(0, 120) ?? '') : '');
-  if (body.trim() === '' && title.trim() === '') return null;
-
-  const url =
-    pick(obj, ['url', 'postUrl', 'reviewUrl', 'link', 'commentUrl']) ?? `apify:${sourceName}`;
-  const score = pickNum(obj, ['stars', 'rating', 'ratingScore', 'likes', 'likesCount']);
-  const finalTitle = title.trim() || 'Apify item';
-  const hash = makeContentHash(sourceName, finalTitle, url);
-  return {
-    id: `${sourceName}_${hash.slice(0, 16)}`,
-    source: 'apify',
-    sourceUrl: url,
-    sourceCreatedAt: new Date().toISOString(),
-    firstSeenAt: new Date().toISOString(),
-    title: finalTitle,
-    body: body.trim() || undefined,
-    snippet: makeSnippet(body) ?? makeSnippet(finalTitle),
-    language: detectLanguage(`${finalTitle}\n${body}`),
-    engagement: score !== undefined ? { score } : undefined,
-    contentHash: hash,
-  };
-}
-
-function mapItems(items: unknown[], sourceName: string): ProblemCandidate[] {
-  const out: ProblemCandidate[] = [];
-  for (const it of items) {
-    const c = toCandidate(sourceName, it);
-    if (c) out.push(c);
+/** Shared, tolerant item→posting mapping used by all job actors. */
+function mapItems(items: unknown[], _sourceName: string): JobPosting[] {
+  const out: JobPosting[] = [];
+  for (const raw of items) {
+    if (!raw || typeof raw !== 'object') continue;
+    const obj = raw as Record<string, unknown>;
+    const title = pick(obj, ['title', 'position', 'jobTitle', 'name']);
+    const url = pick(obj, ['url', 'link', 'jobUrl', 'applyUrl', 'apply_url']);
+    if (!title || !url) continue;
+    const item: RawJobItem = {
+      title,
+      url,
+      company: pick(obj, ['company', 'companyName', 'employer', 'company_name']),
+      location: pick(obj, ['location', 'place', 'city', 'jobLocation']),
+      description: pick(obj, ['description', 'descriptionText', 'summary', 'jobDescription']),
+      applyUrl: pick(obj, ['applyUrl', 'apply_url', 'applicationUrl']),
+      salary: pick(obj, ['salary', 'salaryInfo', 'salary_range']),
+      publishedAt: pick(obj, ['postedAt', 'publishedAt', 'date', 'listedAt']),
+    };
+    const job = toJobPosting('apify', item);
+    if (job) out.push(job);
   }
   return out;
 }
 
 export const APIFY_ACTORS: ApifyActorDef[] = [
   {
-    key: 'google_maps',
-    sourceName: 'apify_google_maps',
-    label: 'Apify · Google Maps reviews',
-    flag: 'ENABLE_APIFY_GOOGLE_MAPS',
-    defaultActorId: 'compass/google-maps-reviews-scraper',
+    key: 'linkedin_jobs',
+    sourceName: 'apify_linkedin',
+    label: 'Apify · LinkedIn Jobs',
+    flag: 'ENABLE_APIFY_LINKEDIN',
+    defaultActorId: 'bebity/linkedin-jobs-scraper',
     buildInput(cfg) {
       const queries = asStrArray(cfg.queries);
-      const maxReviews = asNum(cfg.maxReviews, 20);
+      const maxItems = asNum(cfg.maxItems, 40);
       return {
         actorId: asStr(cfg.actorId, this.defaultActorId),
-        maxItems: maxReviews,
+        maxItems,
         ready: queries.length > 0,
         reason:
           queries.length === 0
-            ? 'Add search queries to config/apify.json → google_maps.queries'
+            ? 'Add search queries to config/apify.json → linkedin_jobs.queries'
             : undefined,
         input: {
-          searchStringsArray: queries,
-          maxReviews,
-          language: asStr(cfg.language, 'en'),
-          reviewsSort: 'newest',
+          title: queries.join(' OR '),
+          location: asStr(cfg.location, 'Egypt'),
+          rows: maxItems,
         },
       };
     },
     normalize: mapItems,
   },
   {
-    key: 'facebook_public',
-    sourceName: 'apify_facebook_public',
-    label: 'Apify · Facebook (public pages/groups)',
-    flag: 'ENABLE_APIFY_FACEBOOK_PUBLIC',
-    defaultActorId: 'apify/facebook-pages-scraper',
+    key: 'wuzzuf',
+    sourceName: 'apify_wuzzuf',
+    label: 'Apify · Wuzzuf (Egypt)',
+    flag: 'ENABLE_APIFY_WUZZUF',
+    defaultActorId: 'shahidirfan/wuzzuf-jobs-scraper',
     buildInput(cfg) {
-      const pageUrls = asStrArray(cfg.pageUrls);
-      const maxPosts = asNum(cfg.maxPosts, 20);
+      const queries = asStrArray(cfg.queries);
+      const maxItems = asNum(cfg.maxItems, 40);
       return {
         actorId: asStr(cfg.actorId, this.defaultActorId),
-        maxItems: maxPosts,
-        ready: pageUrls.length > 0,
+        maxItems,
+        ready: queries.length > 0,
         reason:
-          pageUrls.length === 0
-            ? 'Add PUBLIC page/group URLs to config/apify.json → facebook_public.pageUrls (no private groups).'
+          queries.length === 0
+            ? 'Add search queries to config/apify.json → wuzzuf.queries'
             : undefined,
-        input: { startUrls: pageUrls.map((url) => ({ url })), maxPosts },
+        input: { queries, maxItems },
       };
     },
     normalize: mapItems,
   },
   {
-    key: 'google_trends',
-    sourceName: 'apify_google_trends',
-    label: 'Apify · Google Trends',
-    flag: 'ENABLE_APIFY_GOOGLE_TRENDS',
-    defaultActorId: 'emastra/google-trends-scraper',
+    key: 'bayt',
+    sourceName: 'apify_bayt',
+    label: 'Apify · Bayt (Gulf/MENA)',
+    flag: 'ENABLE_APIFY_BAYT',
+    defaultActorId: 'blackfalcondata/bayt-scraper',
     buildInput(cfg) {
-      const terms = asStrArray(cfg.terms);
+      const queries = asStrArray(cfg.queries);
+      const maxItems = asNum(cfg.maxItems, 40);
       return {
         actorId: asStr(cfg.actorId, this.defaultActorId),
-        maxItems: asNum(cfg.maxItems, 50),
-        ready: terms.length > 0,
+        maxItems,
+        ready: queries.length > 0,
         reason:
-          terms.length === 0
-            ? 'Add search terms to config/apify.json → google_trends.terms'
+          queries.length === 0
+            ? 'Add search queries to config/apify.json → bayt.queries'
             : undefined,
-        input: { searchTerms: terms, geo: asStr(cfg.geo, 'EG'), timeRange: 'today 3-m' },
-      };
-    },
-    // Trends items are terms + interest, not free text — map them explicitly.
-    normalize(items, sourceName) {
-      const out: ProblemCandidate[] = [];
-      for (const raw of items) {
-        if (!raw || typeof raw !== 'object') continue;
-        const obj = raw as Record<string, unknown>;
-        const term = pick(obj, ['term', 'query', 'keyword', 'title']);
-        if (!term) continue;
-        const value = pickNum(obj, ['value', 'interestValue', 'interest']);
-        const body = `Rising search interest for "${term}"${value !== undefined ? ` (interest ${value})` : ''}. Potential demand signal worth validating.`;
-        const url = `https://trends.google.com/trends/explore?q=${encodeURIComponent(term)}`;
-        const hash = makeContentHash(sourceName, term, url);
-        out.push({
-          id: `${sourceName}_${hash.slice(0, 16)}`,
-          source: 'apify',
-          sourceUrl: url,
-          sourceCreatedAt: new Date().toISOString(),
-          firstSeenAt: new Date().toISOString(),
-          title: `Trend: ${term}`,
-          body,
-          snippet: makeSnippet(body),
-          language: detectLanguage(term),
-          engagement: value !== undefined ? { score: value } : undefined,
-          contentHash: hash,
-        });
-      }
-      return out;
-    },
-  },
-  {
-    key: 'youtube',
-    sourceName: 'apify_youtube',
-    label: 'Apify · YouTube comments',
-    flag: 'ENABLE_APIFY_YOUTUBE',
-    defaultActorId: 'streamers/youtube-comments-scraper',
-    buildInput(cfg) {
-      const videoUrls = asStrArray(cfg.videoUrls);
-      const maxComments = asNum(cfg.maxComments, 50);
-      return {
-        actorId: asStr(cfg.actorId, this.defaultActorId),
-        maxItems: maxComments,
-        ready: videoUrls.length > 0,
-        reason:
-          videoUrls.length === 0
-            ? 'Add video URLs to config/apify.json → youtube.videoUrls'
-            : undefined,
-        input: { startUrls: videoUrls.map((url) => ({ url })), maxComments },
+        input: { queries, maxItems },
       };
     },
     normalize: mapItems,
   },
   {
-    key: 'product_reviews',
-    sourceName: 'apify_product_reviews',
-    label: 'Apify · Product reviews',
-    flag: 'ENABLE_APIFY_PRODUCT_REVIEWS',
-    defaultActorId: 'junglee/amazon-reviews-scraper',
+    key: 'indeed',
+    sourceName: 'apify_indeed',
+    label: 'Apify · Indeed (eg.indeed.com)',
+    flag: 'ENABLE_APIFY_INDEED',
+    defaultActorId: 'misceres/indeed-scraper',
     buildInput(cfg) {
-      const productUrls = asStrArray(cfg.productUrls);
-      const maxReviews = asNum(cfg.maxReviews, 20);
+      const queries = asStrArray(cfg.queries);
+      const maxItems = asNum(cfg.maxItems, 40);
       return {
         actorId: asStr(cfg.actorId, this.defaultActorId),
-        maxItems: maxReviews,
-        ready: productUrls.length > 0,
+        maxItems,
+        ready: queries.length > 0,
         reason:
-          productUrls.length === 0
-            ? 'Add product URLs to config/apify.json → product_reviews.productUrls'
+          queries.length === 0
+            ? 'Add search queries to config/apify.json → indeed.queries'
             : undefined,
-        input: { productUrls: productUrls.map((url) => ({ url })), maxReviews },
+        // Country-scoped to Egypt — avoids the global-Indeed India-spam trap.
+        input: { position: queries.join(' '), country: asStr(cfg.country, 'EG'), maxItems },
       };
     },
     normalize: mapItems,

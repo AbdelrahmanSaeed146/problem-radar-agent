@@ -1,12 +1,12 @@
 /**
- * The common seam every source plugs into.
+ * The common seam every job source plugs into.
  *
- * Collectors are deliberately THIN: they fetch + normalize into ProblemCandidate
- * and apply source-local noise filtering. They do NOT classify (AI), do NOT write
- * to the DB, and do NOT build reports — those stay centralized in later phases.
+ * Collectors are deliberately THIN: they fetch + normalize into JobPosting and
+ * apply source-local noise filtering. They do NOT match (AI), do NOT write to
+ * the DB, and do NOT build reports — those stay centralized in the pipeline.
  */
 import type { AppConfig } from '../config/loadConfig.js';
-import type { ProblemCandidate, SourceKind } from '../types.js';
+import type { JobPosting, SourceKind } from '../types.js';
 
 export type SourceCollectInput = {
   /** Only keep items created at/after this instant (daily window). */
@@ -21,12 +21,12 @@ export type SourceCollectInput = {
 
 export type CollectResult = {
   source: SourceKind;
-  candidates: ProblemCandidate[];
+  candidates: JobPosting[];
   /** Raw items fetched before filtering. */
   collected: number;
   /** Items kept after date/keyword/exclude filtering. */
   kept: number;
-  /** Non-fatal errors (per-subreddit / per-item); collection continues. */
+  /** Non-fatal errors (per-feed / per-item); collection continues. */
   errors: string[];
   /** Human-readable cost/quota note for logs (e.g. 'free', 'apify: ~120'). */
   costNote?: string;
@@ -35,9 +35,9 @@ export type CollectResult = {
 };
 
 export interface SourceCollector {
-  /** Unique collector id, e.g. 'reddit'. */
+  /** Unique collector id, e.g. 'rss'. */
   readonly name: string;
-  /** Maps to ProblemCandidate.source. */
+  /** Maps to JobPosting.source. */
   readonly source: SourceKind;
   /** Resolved from feature flags + credentials. */
   readonly enabled: boolean;

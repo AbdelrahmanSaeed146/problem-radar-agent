@@ -23,7 +23,7 @@ function main(): void {
   const ctx = createServerContext();
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '4mb' }));
+  app.use(express.json({ limit: '12mb' })); // headroom for base64 CV uploads
 
   app.use('/api', createApiRouter(ctx));
 
@@ -49,9 +49,9 @@ function main(): void {
 
   const port = ctx.baseEnv.DASHBOARD_PORT;
   app.listen(port, () => {
-    logger.info('Problem Radar dashboard running', { url: `http://localhost:${port}` });
+    logger.info('Job Hunter dashboard running', { url: `http://localhost:${port}` });
     // Plain, copy-pasteable line for the terminal.
-    console.log(`\n  Problem Radar dashboard → http://localhost:${port}\n`);
+    console.log(`\n  Job Hunter dashboard → http://localhost:${port}\n`);
   });
 }
 

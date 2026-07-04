@@ -36,7 +36,7 @@ function pickClient(): { client: TelegramClient; mode: string } {
 
 async function main(): Promise<void> {
   const { client, mode } = pickClient();
-  const text = `Problem Radar — test message ✅\nSent at ${new Date().toISOString()}`;
+  const text = `Job Hunter — test message ✅\nSent at ${new Date().toISOString()}`;
   await client.sendMessage(text);
   logger.info('Telegram test message handled', { mode });
 }

@@ -4,7 +4,8 @@ import { h, clear, toast } from './ui.js';
 import { setMeta, setStatsRefresher } from './store.js';
 import { applyTheme, toggleTheme, getTheme } from './theme.js';
 import { applyDir, toggleLang, t } from './i18n.js';
-import * as problems from './views/problems.js';
+import * as jobs from './views/jobs.js';
+import * as profile from './views/profile.js';
 import * as sources from './views/sources.js';
 import * as runs from './views/runs.js';
 import * as reports from './views/reports.js';
@@ -13,7 +14,8 @@ import * as importView from './views/import.js';
 import * as settings from './views/settings.js';
 
 const NAV = [
-  { path: 'problems', icon: '🎯', view: problems },
+  { path: 'jobs', icon: '🎯', view: jobs },
+  { path: 'profile', icon: '👤', view: profile },
   { path: 'sources', icon: '🛰️', view: sources },
   { path: 'import', icon: '📥', view: importView },
   { path: 'memo', icon: '🧠', view: memo },
@@ -84,9 +86,9 @@ async function refreshStats() {
   try {
     const s = await api.stats();
     clear(refs.stats).append(
-      stat(s.problems, t('stats.problems')),
+      stat(s.strongMatches, t('stats.strong')),
       stat(s.sourceItems, t('stats.items')),
-      stat(s.classifications, t('stats.classified')),
+      stat(s.matches, t('stats.matched')),
       stat(s.runs, t('stats.runs')),
     );
   } catch {
@@ -102,7 +104,7 @@ function setActive(path) {
 
 function currentPath() {
   const hash = location.hash.replace(/^#\/?/, '');
-  return hash.split('/')[0] || 'problems';
+  return hash.split('/')[0] || 'jobs';
 }
 
 async function route() {
@@ -144,7 +146,7 @@ async function boot() {
   }
   await refreshStats();
   window.addEventListener('hashchange', route);
-  if (!location.hash) location.hash = '#/problems';
+  if (!location.hash) location.hash = '#/jobs';
   await route();
 }
 

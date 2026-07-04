@@ -49,14 +49,14 @@ export function fmtDay(iso) {
 
 export function scoreClass(n) {
   if (n == null || Number.isNaN(n)) return 'none';
-  if (n >= 7) return 'high';
-  if (n >= 4) return 'mid';
+  if (n >= 70) return 'high';
+  if (n >= 45) return 'mid';
   return 'low';
 }
 
 export function scoreBadge(n) {
   const has = typeof n === 'number' && !Number.isNaN(n);
-  return h('span', { class: `score ${scoreClass(has ? n : null)}` }, has ? n.toFixed(1) : '—');
+  return h('span', { class: `score ${scoreClass(has ? n : null)}` }, has ? `${Math.round(n)}%` : '—');
 }
 
 export function statusPill(status) {

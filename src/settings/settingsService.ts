@@ -40,11 +40,10 @@ export type SettingField = {
 
 /** Group display order + labels. */
 export const SETTING_GROUPS: Array<{ key: string; label: string }> = [
-  { key: 'ai', label: 'AI / NaraRouter' },
-  { key: 'reddit', label: 'Reddit' },
+  { key: 'ai', label: 'AI matcher (NaraRouter / OpenAI-compatible)' },
   { key: 'telegram', label: 'Telegram (optional)' },
-  { key: 'apify', label: 'Apify (optional — off by default)' },
-  { key: 'flags', label: 'Feature flags' },
+  { key: 'apify', label: 'Apify (optional — off by default, spends credits)' },
+  { key: 'flags', label: 'Job feeds & features' },
 ];
 
 /**
@@ -52,7 +51,7 @@ export const SETTING_GROUPS: Array<{ key: string; label: string }> = [
  * straight from this metadata, so adding a field here surfaces it in the UI.
  */
 export const SETTING_FIELDS: SettingField[] = [
-  // AI / NaraRouter
+  // AI matcher
   { key: 'AI_PROVIDER', group: 'ai', label: 'Provider', type: 'text' },
   { key: 'AI_BASE_URL', group: 'ai', label: 'Base URL', type: 'text' },
   { key: 'AI_API_KEY', group: 'ai', label: 'API key', type: 'text', secret: true },
@@ -60,33 +59,9 @@ export const SETTING_FIELDS: SettingField[] = [
   {
     key: 'AI_MAX_CANDIDATES_PER_RUN',
     group: 'ai',
-    label: 'Max candidates per run',
+    label: 'Max postings per run',
     type: 'number',
-    help: 'Caps how many items get sent to the AI per run (cost control).',
-  },
-
-  // Reddit
-  { key: 'REDDIT_CLIENT_ID', group: 'reddit', label: 'Client ID', type: 'text', secret: true },
-  {
-    key: 'REDDIT_CLIENT_SECRET',
-    group: 'reddit',
-    label: 'Client secret',
-    type: 'text',
-    secret: true,
-  },
-  { key: 'REDDIT_USER_AGENT', group: 'reddit', label: 'User agent', type: 'text' },
-  {
-    key: 'MAX_POSTS_PER_SUBREDDIT',
-    group: 'reddit',
-    label: 'Max posts / subreddit',
-    type: 'number',
-  },
-  { key: 'MAX_COMMENTS_PER_POST', group: 'reddit', label: 'Max comments / post', type: 'number' },
-  {
-    key: 'ENABLE_COMMENTS_SAMPLE',
-    group: 'reddit',
-    label: 'Sample top comments',
-    type: 'boolean',
+    help: 'Caps how many postings get sent to the AI per run (cost control).',
   },
 
   // Telegram (optional)
@@ -103,31 +78,15 @@ export const SETTING_FIELDS: SettingField[] = [
   // Apify (optional, off by default)
   { key: 'ENABLE_APIFY', group: 'apify', label: 'Enable Apify (master)', type: 'boolean' },
   { key: 'APIFY_TOKEN', group: 'apify', label: 'API token', type: 'text', secret: true },
-  { key: 'ENABLE_APIFY_GOOGLE_MAPS', group: 'apify', label: 'Actor: Google Maps', type: 'boolean' },
-  {
-    key: 'ENABLE_APIFY_FACEBOOK_PUBLIC',
-    group: 'apify',
-    label: 'Actor: Facebook (public only)',
-    type: 'boolean',
-  },
-  {
-    key: 'ENABLE_APIFY_GOOGLE_TRENDS',
-    group: 'apify',
-    label: 'Actor: Google Trends',
-    type: 'boolean',
-  },
-  { key: 'ENABLE_APIFY_YOUTUBE', group: 'apify', label: 'Actor: YouTube', type: 'boolean' },
-  {
-    key: 'ENABLE_APIFY_PRODUCT_REVIEWS',
-    group: 'apify',
-    label: 'Actor: Product reviews',
-    type: 'boolean',
-  },
+  { key: 'ENABLE_APIFY_LINKEDIN', group: 'apify', label: 'Actor: LinkedIn Jobs', type: 'boolean' },
+  { key: 'ENABLE_APIFY_WUZZUF', group: 'apify', label: 'Actor: Wuzzuf', type: 'boolean' },
+  { key: 'ENABLE_APIFY_BAYT', group: 'apify', label: 'Actor: Bayt', type: 'boolean' },
+  { key: 'ENABLE_APIFY_INDEED', group: 'apify', label: 'Actor: Indeed (EG)', type: 'boolean' },
 
-  // Feature flags
-  { key: 'ENABLE_REDDIT', group: 'flags', label: 'Reddit source', type: 'boolean' },
-  { key: 'ENABLE_HN', group: 'flags', label: 'Hacker News source', type: 'boolean' },
-  { key: 'ENABLE_GOOGLE_ALERTS', group: 'flags', label: 'Google Alerts import', type: 'boolean' },
+  // Job feeds & features
+  { key: 'ENABLE_RSS', group: 'flags', label: 'RSS/JSON feeds', type: 'boolean' },
+  { key: 'ENABLE_GREENHOUSE', group: 'flags', label: 'Greenhouse boards', type: 'boolean' },
+  { key: 'ENABLE_LEVER', group: 'flags', label: 'Lever boards', type: 'boolean' },
   { key: 'ENABLE_MANUAL_IMPORT', group: 'flags', label: 'Manual import', type: 'boolean' },
   { key: 'ENABLE_WEEKLY_MEMO', group: 'flags', label: 'Weekly memo', type: 'boolean' },
 ];

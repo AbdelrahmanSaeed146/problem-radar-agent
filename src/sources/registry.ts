@@ -8,26 +8,30 @@
  * `getEnabledCollectors` returns only the ones ready to run.
  */
 import type { Env } from '../config/validateEnv.js';
-import { makeRedditCollector } from './reddit/redditCollector.js';
-import { makeHnCollector } from './hn/hnCollector.js';
+import { makeRssCollector } from './rss/rssCollector.js';
+import { makeGreenhouseCollector } from './greenhouse/greenhouseCollector.js';
+import { makeLeverCollector } from './lever/leverCollector.js';
 import { makeApifyCollectors } from './apify/apifyCollector.js';
-import type { RedditClient } from './reddit/redditClient.js';
-import type { HnClient } from './hn/hnClient.js';
+import type { RssClient } from './rss/rssClient.js';
+import type { GreenhouseClient } from './greenhouse/greenhouseClient.js';
+import type { LeverClient } from './lever/leverClient.js';
 import type { ApifyClient } from './apify/apifyClient.js';
 import type { SourceCollector } from './SourceCollector.js';
 
 export type CollectorOverrides = {
-  /** Inject clients (e.g. mocks) to bypass credentials. */
-  redditClient?: RedditClient;
-  hnClient?: HnClient;
+  /** Inject clients (e.g. mocks) to bypass credentials / network. */
+  rssClient?: RssClient;
+  greenhouseClient?: GreenhouseClient;
+  leverClient?: LeverClient;
   apifyClient?: ApifyClient;
 };
 
 /** Every known collector, regardless of enabled state. */
 export function getAllCollectors(env: Env, overrides: CollectorOverrides = {}): SourceCollector[] {
   return [
-    makeRedditCollector(env, overrides.redditClient),
-    makeHnCollector(env, overrides.hnClient),
+    makeRssCollector(env, overrides.rssClient),
+    makeGreenhouseCollector(env, overrides.greenhouseClient),
+    makeLeverCollector(env, overrides.leverClient),
     ...makeApifyCollectors(env, overrides.apifyClient),
   ];
 }

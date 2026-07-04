@@ -1,66 +1,35 @@
 /**
- * Weekly memo / insights — generated deterministically from stored data.
- *
- * This is the "mock summarizer": it needs no AI key and never calls a provider.
- * It groups problems into recurring themes (via the stored theme_key), surfaces
- * the best opportunities, summarizes review activity, and proposes what to
- * validate next. The result is a plain-text memo stored in the `reports` table
- * and viewable in the dashboard. Telegram is NOT required.
+ * Weekly memo — generated deterministically from stored data (no AI key, no
+ * provider calls). It summarizes the week's best matches by geo tier, your
+ * application activity, and what to apply to next. The result is a plain-text
+ * memo stored in the `reports` table and viewable in the dashboard. Telegram is
+ * NOT required.
  */
-import { themeLabel } from '../util/theme.js';
 import { todayInTz } from './formatTelegramMessage.js';
-import type { DashboardRepo, MemoData, MemoProblem } from '../storage/dashboardRepo.js';
+import type { DashboardRepo, MemoData, MemoJob } from '../storage/dashboardRepo.js';
 import type { Repository } from '../storage/repository.js';
-
-export type ThemeCluster = {
-  themeKey: string;
-  label: string;
-  count: number;
-  avgScore: number;
-  topProblem: MemoProblem;
-};
 
 export type WeeklyMemo = {
   title: string;
   body: string;
-  themeCount: number;
-  problemCount: number;
+  jobCount: number;
+  tierCounts: Record<string, number>;
 };
 
-function round1(n: number): number {
-  return Math.round(n * 10) / 10;
-}
-
-/** Group problems by theme_key, strongest themes first. */
-export function clusterByTheme(problems: MemoProblem[]): ThemeCluster[] {
-  const groups = new Map<string, MemoProblem[]>();
-  for (const p of problems) {
-    const key = p.themeKey || 'unthemed';
-    const list = groups.get(key) ?? [];
-    list.push(p);
-    groups.set(key, list);
-  }
-  const clusters: ThemeCluster[] = [];
-  for (const [themeKey, list] of groups) {
-    const sorted = [...list].sort((a, b) => b.finalScore - a.finalScore);
-    const top = sorted[0];
-    if (!top) continue;
-    const avgScore = round1(list.reduce((s, p) => s + p.finalScore, 0) / list.length);
-    clusters.push({
-      themeKey,
-      label: themeLabel(themeKey),
-      count: list.length,
-      avgScore,
-      topProblem: top,
-    });
-  }
-  // Recurring themes first (count), then by strength.
-  clusters.sort((a, b) => b.count - a.count || b.topProblem.finalScore - a.topProblem.finalScore);
-  return clusters;
-}
+const TIER_LABEL: Record<number, string> = {
+  1: 'Tier 1 — Egypt',
+  2: 'Tier 2 — Gulf/MENA',
+  3: 'Tier 3 — International/Remote',
+};
 
 function bullet(text: string): string {
   return `- ${text}`;
+}
+
+function jobLine(j: MemoJob): string {
+  const company = j.company ? ` @ ${j.company}` : '';
+  const loc = j.location ?? 'location n/a';
+  return `[${Math.round(j.finalScore)}%] ${trim(j.title)}${company} — ${loc} · ${j.workMode}`;
 }
 
 export function buildWeeklyMemo(
@@ -68,111 +37,61 @@ export function buildWeeklyMemo(
   tz: string,
   opts: { topN?: number } = {},
 ): WeeklyMemo {
-  const topN = opts.topN ?? 10;
-  const title = `Weekly Insights Memo — ${todayInTz(tz)}`;
-  const problems = data.problems;
-  const clusters = clusterByTheme(problems);
+  const topN = opts.topN ?? 15;
+  const title = `Weekly Job Hunt Memo — ${todayInTz(tz)}`;
+  const jobs = data.jobs;
+
+  const tierCounts: Record<string, number> = {};
+  for (const j of jobs) tierCounts[String(j.geoTier)] = (tierCounts[String(j.geoTier)] ?? 0) + 1;
 
   const lines: string[] = [title, ''];
 
-  if (problems.length === 0) {
-    lines.push(
-      'No classified problems yet. Run a scan or import some signals, then generate again.',
-    );
-    return { title, body: lines.join('\n'), themeCount: 0, problemCount: 0 };
+  if (jobs.length === 0) {
+    lines.push('No matched jobs yet. Run a scan or import a posting, then generate again.');
+    return { title, body: lines.join('\n'), jobCount: 0, tierCounts };
   }
 
-  // 1) Recurring themes
-  lines.push('## Top recurring problem themes', '');
-  const recurring = clusters.filter((c) => c.count >= 2).slice(0, 8);
-  if (recurring.length === 0) {
-    lines.push(
-      'No repeated themes yet — problems are still diverse. Collect more to find patterns.',
-    );
-  } else {
-    for (const c of recurring) {
-      lines.push(
-        bullet(
-          `${c.label} — ${c.count} problems, avg score ${c.avgScore}. Top: "${trim(c.topProblem.problemSummary ?? c.topProblem.title)}"`,
-        ),
-      );
+  // 1) Best matches by tier (the locations ladder)
+  for (const tier of [1, 2, 3]) {
+    const inTier = jobs.filter((j) => j.geoTier === tier);
+    if (inTier.length === 0) continue;
+    lines.push(`## ${TIER_LABEL[tier]} (${inTier.length})`, '');
+    for (const j of inTier.slice(0, 5)) {
+      lines.push(bullet(jobLine(j)));
+      if (j.reasons[0]) lines.push(`  why: ${trim(j.reasons[0])}`);
+      lines.push(`  apply: ${j.applyUrl ?? j.sourceUrl}`);
     }
+    lines.push('');
   }
-  lines.push('');
 
-  // 2) Best opportunities
-  lines.push('## Best opportunities', '');
-  const best = [...problems].sort((a, b) => b.finalScore - a.finalScore).slice(0, topN);
-  best.forEach((p, i) => {
-    lines.push(
-      `${i + 1}) [${p.finalScore.toFixed(1)}] ${trim(p.problemSummary ?? p.title)}`,
-      `   target: ${p.targetUser ?? '—'} · source: ${p.source}${p.subreddit ? ` (r/${p.subreddit})` : ''}`,
-      `   link: ${p.sourceUrl}`,
-    );
-  });
-  lines.push('');
-
-  // 3) Review activity
-  lines.push('## Review activity', '');
+  // 2) Application activity
+  lines.push('## Application activity', '');
   const sc = data.statusCounts;
   const get = (k: string) => sc[k] ?? 0;
   lines.push(
     bullet(`saved: ${get('saved')}`),
-    bullet(`needs interview: ${get('needs_interview')}`),
-    bullet(`tested: ${get('tested')}`),
+    bullet(`applied: ${get('applied')}`),
+    bullet(`interviewing: ${get('interviewing')}`),
     bullet(`rejected: ${get('rejected')}`),
     bullet(`dead: ${get('dead')}`),
     bullet(`new / unreviewed: ${get('new')}`),
   );
   lines.push('');
 
-  // 4) Suggested interviews
-  lines.push('## Suggested interviews', '');
-  const interviewTargets = uniqueBy(
-    best.filter((p) => p.targetUser),
-    (p) => p.targetUser ?? '',
-  ).slice(0, 5);
-  if (interviewTargets.length === 0) {
-    lines.push('No clear target users yet.');
+  // 3) Apply next: strongest un-actioned matches
+  lines.push('## Apply next', '');
+  const applyNext = jobs
+    .filter((j) => j.status === 'new' || j.status === 'saved')
+    .slice(0, Math.min(topN, 5));
+  if (applyNext.length === 0) {
+    lines.push('Nothing pending — every strong match has been actioned. Nice.');
   } else {
-    for (const p of interviewTargets) {
-      lines.push(bullet(`Interview ${p.targetUser} about: ${trim(p.problemSummary ?? p.title)}`));
+    for (const j of applyNext) {
+      lines.push(bullet(`${jobLine(j)} → ${j.applyUrl ?? j.sourceUrl}`));
     }
   }
-  lines.push('');
 
-  // 5) Suggested manual MVPs
-  lines.push('## Suggested manual MVPs', '');
-  const mvps = best.filter((p) => p.manualMvp).slice(0, 5);
-  if (mvps.length === 0) {
-    lines.push('No manual-MVP suggestions captured yet.');
-  } else {
-    for (const p of mvps)
-      lines.push(bullet(`${trim(p.problemSummary ?? p.title)} → ${trim(p.manualMvp ?? '')}`));
-  }
-  lines.push('');
-
-  // 6) What to validate next
-  lines.push('## What to validate next', '');
-  const nextActions = best
-    .filter((p) => p.nextAction)
-    .slice(0, 5)
-    .map((p) => p.nextAction as string);
-  const validate =
-    nextActions.length > 0
-      ? nextActions
-      : [
-          'Pick the top 3 opportunities and talk to 5 target users each.',
-          'Confirm willingness to pay before building anything.',
-        ];
-  for (const v of validate) lines.push(bullet(trim(v)));
-
-  return {
-    title,
-    body: lines.join('\n'),
-    themeCount: clusters.length,
-    problemCount: problems.length,
-  };
+  return { title, body: lines.join('\n'), jobCount: jobs.length, tierCounts };
 }
 
 /** Generate the memo from DB data and persist it as a weekly report. */
@@ -193,19 +112,7 @@ export function generateWeeklyMemo(deps: {
   return { reportId, memo };
 }
 
-function trim(s: string, n = 160): string {
+function trim(s: string, n = 120): string {
   const clean = (s ?? '').replace(/\s+/g, ' ').trim();
   return clean.length > n ? `${clean.slice(0, n)}…` : clean;
-}
-
-function uniqueBy<T>(arr: T[], key: (t: T) => string): T[] {
-  const seen = new Set<string>();
-  const out: T[] = [];
-  for (const item of arr) {
-    const k = key(item);
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push(item);
-  }
-  return out;
 }

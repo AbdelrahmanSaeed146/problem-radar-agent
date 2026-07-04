@@ -1,8 +1,8 @@
 {
-  "name": "problem-radar-agent",
+  "name": "job-hunter-agent",
   "version": "0.1.0",
   "private": true,
-  "description": "Personal Problem Radar Agent — a private, local-first market-research tool that finds real, monetizable problems from online signals and reports the daily Top 5 to Telegram.",
+  "description": "Personal Job Hunter Agent \u2014 a private, local-first tool that scans job feeds, matches postings against your CV + preferences with AI, ranks them by a geo-tier ladder (Egypt \u2192 Gulf \u2192 international/remote), and reports the daily Top N to Telegram.",
   "type": "module",
   "engines": {
     "node": ">=20.10"
@@ -20,7 +20,6 @@
     "dev": "tsx watch src/server/index.ts",
     "test:ai": "tsx src/commands/testAi.ts",
     "test:telegram": "tsx src/commands/testTelegram.ts",
-    "test:reddit": "tsx src/commands/testReddit.ts",
     "run:daily": "tsx src/commands/runDaily.ts",
     "run:weekly": "tsx src/commands/runWeekly.ts"
   },

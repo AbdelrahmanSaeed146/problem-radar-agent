@@ -1,39 +1,14 @@
-// Problem detail drawer: full classification, score breakdown, evidence, body,
-// review actions (status + notes), and delete.
+// Job detail drawer: full match verdict, reasons/red flags, description,
+// review actions (status + notes), apply link, and delete.
 import { api } from '../api.js';
 import { getMeta, refreshStats } from '../store.js';
 import { t, tStatus } from '../i18n.js';
 import { h, clear, fmtDate, scoreBadge, statusPill, isHttp, closeDrawer, toast } from '../ui.js';
 
-const SUB_SCORES = [
-  ['painScore', 'score.pain'],
-  ['moneySignalScore', 'score.money'],
-  ['urgencyScore', 'score.urgency'],
-  ['frequencySignalScore', 'score.frequency'],
-  ['soloFeasibilityScore', 'score.solo'],
-  ['egyptFitScore', 'score.egypt'],
-];
-
 function kv(label, value) {
   if (value == null || value === '') return null;
   const dd = value instanceof Node ? h('dd', {}, [value]) : h('dd', {}, String(value));
   return [h('dt', {}, label), dd];
-}
-
-function bars(c) {
-  const rows = SUB_SCORES.map(([key, label]) =>
-    h('div', { class: 'bar-row' }, [
-      h('span', {}, t(label)),
-      h('div', { class: 'bar-track' }, [
-        h('div', {
-          class: 'bar-fill',
-          style: `width:${Math.max(0, Math.min(100, Number(c[key] ?? 0) * 10))}%`,
-        }),
-      ]),
-      h('span', { class: 'bar-val' }, String(Number(c[key] ?? 0))),
-    ]),
-  );
-  return h('div', { class: 'bars' }, rows);
 }
 
 export function renderDetail(initial, opts = {}) {
@@ -42,7 +17,7 @@ export function renderDetail(initial, opts = {}) {
   const container = h('div', {});
 
   function paint(d) {
-    const c = d.classification;
+    const m = d.match;
 
     const delBtn = h(
       'button',
@@ -50,10 +25,10 @@ export function renderDetail(initial, opts = {}) {
         class: 'btn ghost sm danger',
         title: t('common.delete'),
         onClick: async () => {
-          if (!window.confirm(t('problems.deleteOne'))) return;
+          if (!window.confirm(t('jobs.deleteOne'))) return;
           try {
-            await api.deleteProblem(d.sourceItemId);
-            toast(t('problems.deleted', { n: 1 }), 'ok');
+            await api.deleteJob(d.sourceItemId);
+            toast(t('jobs.deleted', { n: 1 }), 'ok');
             closeDrawer();
             refreshStats();
             onDeleted();
@@ -75,29 +50,39 @@ export function renderDetail(initial, opts = {}) {
 
     const metaKv = h('dl', { class: 'kv' });
     const metaPairs = [
-      kv(t('field.source'), d.source + (d.subreddit ? ` · r/${d.subreddit}` : '')),
+      kv(t('field.company'), d.company),
+      kv(t('field.location'), d.location),
+      kv(t('field.source'), d.source),
       kv(t('field.status'), statusPill(d.status)),
+      m ? kv(t('field.workMode'), t(`mode.${m.workMode}`)) : kv(t('field.workMode'), d.workModeRaw),
+      m ? kv(t('field.tier'), t(`tier.${m.geoTier}`)) : null,
+      kv(t('field.salary'), d.salary),
+      d.tags && d.tags.length
+        ? [
+            h('dt', {}, t('field.tags')),
+            h(
+              'dd',
+              {},
+              d.tags.map((p) => h('span', { class: 'tag' }, p)),
+            ),
+          ]
+        : null,
       kv(t('field.language'), d.language),
       kv(t('field.created'), fmtDate(d.sourceCreatedAt)),
       kv(t('field.firstSeen'), fmtDate(d.firstSeenAt)),
-      d.engagement
-        ? kv(
-            t('field.engagement'),
-            [
-              d.engagement.score != null ? `score ${d.engagement.score}` : null,
-              d.engagement.numComments != null ? `${d.engagement.numComments} comments` : null,
-              d.engagement.upvoteRatio != null
-                ? `${Math.round(d.engagement.upvoteRatio * 100)}% up`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(' · ') || null,
-          )
-        : null,
-      c ? kv(t('field.classifier'), `${c.aiProvider}:${c.aiModel}`) : null,
-      c ? kv(t('field.classified'), fmtDate(c.classifiedAt)) : null,
+      m ? kv(t('field.matcher'), `${m.aiProvider}:${m.aiModel}`) : null,
+      m ? kv(t('field.matched'), fmtDate(m.matchedAt)) : null,
     ];
     for (const pair of metaPairs) if (pair) metaKv.append(...pair);
+
+    const applyUrl = (m && m.applyUrl) || d.applyUrl || d.sourceUrl;
+    const applySection = isHttp(applyUrl)
+      ? h('section', {}, [
+          h('h3', {}, t('detail.applyLink')),
+          h('a', { class: 'btn sm primary', href: applyUrl, target: '_blank', rel: 'noopener' }, '↗ Apply'),
+          h('div', { class: 'muted', style: 'margin-top:6px;font-size:12px;word-break:break-all' }, applyUrl),
+        ])
+      : null;
 
     const linkSection = isHttp(d.sourceUrl)
       ? h('section', {}, [
@@ -156,38 +141,36 @@ export function renderDetail(initial, opts = {}) {
     const sections = [
       head,
       h('div', { class: 'drawer-body' }, [
-        c
+        m
           ? h('section', {}, [
               h('div', { class: 'row' }, [
-                scoreBadge(c.finalScore),
+                scoreBadge(m.finalScore),
                 h('strong', {}, t('detail.finalScore')),
-                c.isProblem
-                  ? h('span', { class: 'pill ok' }, t('detail.problem'))
-                  : h('span', { class: 'pill rejected' }, t('detail.notProblem')),
+                h('span', { class: 'muted' }, `${t('detail.matchScore')}: ${m.matchScore}%`),
+                h('span', { class: 'tag' }, t(`tier.${m.geoTier}`)),
               ]),
             ])
-          : h('section', {}, [h('span', { class: 'muted' }, t('detail.notClassified'))]),
+          : h('section', {}, [h('span', { class: 'muted' }, t('detail.notMatched'))]),
         h('section', {}, [h('h3', {}, t('detail.details')), metaKv]),
         h('section', {}, [h('h3', {}, t('detail.reviewStatus')), statusBtns]),
-        c ? h('section', {}, [h('h3', {}, t('detail.scoreBreakdown')), bars(c)]) : null,
-        c && c.evidenceQuote
+        m && m.reasons && m.reasons.length
           ? h('section', {}, [
-              h('h3', {}, t('detail.evidence')),
-              h('div', { class: 'quote' }, c.evidenceQuote),
+              h('h3', {}, t('detail.reasons')),
+              ...m.reasons.map((r) => h('div', { class: 'quote' }, r)),
             ])
           : null,
-        c ? classificationSection(c) : null,
+        m && m.redFlags && m.redFlags.length
+          ? h('section', {}, [
+              h('h3', {}, t('detail.redFlags')),
+              ...m.redFlags.map((r) => h('div', { class: 'comment' }, `⚠ ${r}`)),
+            ])
+          : null,
+        applySection,
         linkSection,
-        d.body
+        d.description
           ? h('section', {}, [
               h('h3', {}, t('detail.originalText')),
-              h('div', { class: 'bodytext' }, d.body),
-            ])
-          : null,
-        d.commentsSample && d.commentsSample.length
-          ? h('section', {}, [
-              h('h3', {}, t('detail.comments', { n: d.commentsSample.length })),
-              ...d.commentsSample.map((cm) => h('div', { class: 'comment' }, cm)),
+              h('div', { class: 'bodytext' }, d.description),
             ])
           : null,
         h('section', {}, [
@@ -203,32 +186,4 @@ export function renderDetail(initial, opts = {}) {
 
   paint(initial);
   return container;
-}
-
-function classificationSection(c) {
-  const dl = h('dl', { class: 'kv' });
-  const pairs = [
-    kv(t('field.targetUser'), c.targetUser),
-    kv(t('field.currentBadSolution'), c.currentBadSolution),
-    kv(t('field.possibleOffer'), c.possibleOffer),
-    c.productType && c.productType.length
-      ? [
-          h('dt', {}, t('field.productType')),
-          h(
-            'dd',
-            {},
-            c.productType.map((p) => h('span', { class: 'tag' }, p)),
-          ),
-        ]
-      : null,
-    kv(t('field.manualMvp'), c.manualMvp),
-    kv(t('field.nextAction'), c.nextAction),
-    kv(t('field.rejectReason'), c.rejectReason),
-    c.themeKey && c.themeKey !== 'unthemed'
-      ? kv(t('field.theme'), c.themeKey.replace(/-/g, ' / '))
-      : null,
-  ];
-  for (const p of pairs) if (p) dl.append(...p);
-  if (!dl.children.length) return null;
-  return h('section', {}, [h('h3', {}, t('detail.classification')), dl]);
 }

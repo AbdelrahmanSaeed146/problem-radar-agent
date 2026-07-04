@@ -7,7 +7,7 @@
  * the memo is also sent; otherwise it's just stored and printed.
  *
  * Flags:
- *   --days=N : only include problems classified in the last N days (default: all).
+ *   --days=N : only include jobs matched in the last N days (default: all).
  *   --mock / --real : force Telegram mock / live.
  */
 import { getEnv } from '../config/validateEnv.js';
@@ -42,8 +42,8 @@ async function main(): Promise<void> {
     const { reportId, memo } = generateWeeklyMemo({ dash, repo, tz: env.TZ, sinceIso });
     logger.info('Weekly memo generated', {
       reportId,
-      themes: memo.themeCount,
-      problems: memo.problemCount,
+      jobs: memo.jobCount,
+      tiers: memo.tierCounts,
     });
     console.log(`\n${memo.body}\n`);
 

@@ -25,16 +25,21 @@ async function req(path, opts = {}) {
 export const api = {
   stats: () => req('/stats'),
   meta: () => req('/meta'),
-  problems: (qs) => req('/problems' + (qs ? `?${qs}` : '')),
-  problem: (id) => req(`/problems/${encodeURIComponent(id)}`),
+  jobs: (qs) => req('/jobs' + (qs ? `?${qs}` : '')),
+  job: (id) => req(`/jobs/${encodeURIComponent(id)}`),
   setStatus: (id, body) =>
-    req(`/problems/${encodeURIComponent(id)}/status`, {
+    req(`/jobs/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
-  deleteProblem: (id) => req(`/problems/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  deleteProblems: (ids) =>
-    req('/problems/delete', { method: 'POST', body: JSON.stringify({ ids }) }),
+  deleteJob: (id) => req(`/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  deleteJobs: (ids) => req('/jobs/delete', { method: 'POST', body: JSON.stringify({ ids }) }),
+  profile: () => req('/profile'),
+  savePreferences: (prefs) =>
+    req('/profile/preferences', { method: 'POST', body: JSON.stringify(prefs) }),
+  uploadCv: (fileName, dataBase64) =>
+    req('/profile/cv', { method: 'POST', body: JSON.stringify({ fileName, dataBase64 }) }),
+  deleteCv: () => req('/profile/cv', { method: 'DELETE' }),
   runs: () => req('/runs'),
   reports: () => req('/reports'),
   report: (id) => req(`/reports/${encodeURIComponent(id)}`),

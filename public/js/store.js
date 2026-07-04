@@ -3,7 +3,8 @@ let meta = {
   sources: [],
   findingStatuses: [],
   sortKeys: [],
-  productTypes: [],
+  workModes: [],
+  seniorityLevels: [],
   manualSourceTypes: [],
   services: {},
 };

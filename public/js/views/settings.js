@@ -7,7 +7,6 @@ import { h, clear, toast } from '../ui.js';
 
 const TEST_SERVICES = [
   { key: 'ai', label: 'Test AI' },
-  { key: 'reddit', label: 'Test Reddit' },
   { key: 'telegram', label: 'Test Telegram' },
   { key: 'apify', label: 'Test Apify' },
 ];
@@ -120,11 +119,11 @@ export async function render(root) {
         h(
           'div',
           { class: 'result-line ok' },
-          `✓ ${t('sources.dailyResult', { mode: res.mode, c: s.collected, k: s.kept, i: s.inserted, cl: s.classified, r: s.reported })}`,
+          `✓ ${t('sources.dailyResult', { mode: res.mode, c: s.collected, k: s.kept, i: s.inserted, cl: s.matched, r: s.reported })}`,
         ),
-        s.classified > 0
+        s.matched > 0
           ? h('div', { class: 'row', style: 'margin-top:8px' }, [
-              h('a', { class: 'btn sm primary', href: '#/problems' }, t('common.viewInProblems')),
+              h('a', { class: 'btn sm primary', href: '#/jobs' }, t('common.viewInJobs')),
             ])
           : null,
       );
@@ -159,8 +158,10 @@ export async function render(root) {
   // ---- Connections + tests ----
   const svc = data.services || {};
   const svcGrid = h('div', { class: 'svc-grid' }, [
-    svcCard('AI / NaraRouter', svc.ai),
-    svcCard('Reddit', svc.reddit),
+    svcCard('AI matcher', svc.ai),
+    svcCard('RSS/JSON feeds', svc.rss),
+    svcCard('Greenhouse', svc.greenhouse),
+    svcCard('Lever', svc.lever),
     svcCard('Telegram', svc.telegram),
     svcCard('Apify', svc.apify),
     svcCard('Manual import', svc.manualImport),
@@ -259,16 +260,24 @@ export async function render(root) {
     ]),
     h('div', { class: 'card-body' }, [
       h('dl', { class: 'kv' }, [
-        h('dt', {}, t('settings.minFinal')),
-        h('dd', {}, String(sc.minFinalScoreForReport ?? '—')),
-        h('dt', {}, t('settings.minPain')),
-        h('dd', {}, String(sc.minPainScore ?? '—')),
-        h('dt', {}, t('settings.minMoney')),
-        h('dd', {}, String(sc.minMoneySignalScore ?? '—')),
+        h('dt', {}, t('settings.minMatch')),
+        h('dd', {}, String(sc.minMatchScoreForReport ?? '—')),
         h('dt', {}, t('settings.maxDaily')),
         h('dd', {}, String(sc.maxDailyFindings ?? '—')),
-        h('dt', {}, t('settings.weights')),
-        h('dd', {}, [h('code', { class: 'inline' }, JSON.stringify(sc.weights || {}))]),
+        h('dt', {}, t('settings.tierWeights')),
+        h('dd', {}, [
+          h(
+            'code',
+            { class: 'inline' },
+            JSON.stringify({
+              tier1: sc.tiers?.tier1?.weight,
+              tier2: sc.tiers?.tier2?.weight,
+              tier3: sc.tiers?.tier3?.weight,
+            }),
+          ),
+        ]),
+        h('dt', {}, t('settings.boost')),
+        h('dd', {}, [h('code', { class: 'inline' }, (sc.boostKeywords || []).join(', '))]),
       ]),
     ]),
   ]);

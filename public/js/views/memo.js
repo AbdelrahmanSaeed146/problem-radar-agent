@@ -50,8 +50,7 @@ export async function render(root) {
           'div',
           { class: 'result-line ok' },
           t('memo.result', {
-            p: res.problemCount,
-            t: res.themeCount,
+            p: res.jobCount,
             sent: res.telegramSent ? t('memo.sent') : '',
           }),
         ),

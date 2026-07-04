@@ -1,6 +1,6 @@
 /**
- * Shared server context: one open DB connection plus the data-access and
- * settings services the routes depend on.
+ * Shared server context: one open DB connection plus the data-access, settings
+ * and profile services the routes depend on.
  *
  * The dashboard is a long-running local process, so it keeps a single SQLite
  * connection open (WAL + a busy timeout so a concurrent CLI run doesn't error).
@@ -12,6 +12,7 @@ import { runMigrations } from '../storage/migrations.js';
 import { Repository } from '../storage/repository.js';
 import { DashboardRepo } from '../storage/dashboardRepo.js';
 import { SettingsService } from '../settings/settingsService.js';
+import { ProfileService } from '../profile/profileService.js';
 
 export type RunState = {
   inProgress: boolean;
@@ -24,6 +25,7 @@ export type ServerContext = {
   repo: Repository;
   dash: DashboardRepo;
   settings: SettingsService;
+  profile: ProfileService;
   baseEnv: Env;
   /** Validated env merged from defaults + .env + local settings/secrets. */
   resolveEnv(): Env;
@@ -45,6 +47,7 @@ export function createServerContext(): ServerContext {
     repo: new Repository(db),
     dash: new DashboardRepo(db),
     settings,
+    profile: new ProfileService(),
     baseEnv,
     resolveEnv: () => settings.resolveEnv(),
     reloadConfig: () => {

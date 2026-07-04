@@ -1,9 +1,10 @@
 /**
- * Dashboard JSON API (Phase 5–7).
+ * Dashboard JSON API.
  *
  * All routes are local-only and unauthenticated by design (single-user personal
  * tool). Secrets are never returned in the clear — the settings routes go
- * through SettingsService, which masks them.
+ * through SettingsService, which masks them; the profile routes never return the
+ * full CV text.
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import type { ServerContext } from './context.js';
@@ -11,16 +12,18 @@ import { runConnectionTest, type TestService } from './connectionTests.js';
 import {
   FINDING_STATUSES,
   SORT_KEYS,
-  type ProblemFilters,
+  type JobFilters,
   type SortKey,
 } from '../storage/dashboardRepo.js';
 import { SETTING_GROUPS, type FieldState } from '../settings/settingsService.js';
+import { SENIORITY_LEVELS, WORK_MODES } from '../profile/profileService.js';
+import { extractCvText } from '../profile/cvText.js';
 import {
   MANUAL_SOURCE_TYPES,
   runManualImport,
   type ManualSourceType,
 } from '../sources/manual/manualImport.js';
-import { buildClassifier, buildTelegram } from '../pipeline/clients.js';
+import { buildMatcher, buildTelegram } from '../pipeline/clients.js';
 import { runDashboardPipeline } from './runService.js';
 import { buildSourceCatalog } from './sourceCatalog.js';
 import { generateWeeklyMemo } from '../reports/weeklyMemo.js';
@@ -30,18 +33,10 @@ import { logger } from '../util/logger.js';
 import type { Env } from '../config/validateEnv.js';
 import type { FindingStatus } from '../types.js';
 
-const PRODUCT_TYPES = [
-  'software',
-  'saas',
-  'template',
-  'service',
-  'physical_product',
-  'digital_product',
-  'local_service',
-  'content_product',
-];
+const TEST_SERVICES: TestService[] = ['ai', 'telegram', 'apify'];
 
-const TEST_SERVICES: TestService[] = ['ai', 'reddit', 'telegram', 'apify'];
+/** Cap decoded CV uploads (base64 payload is ~1.33× this). */
+const MAX_CV_BYTES = 8 * 1024 * 1024;
 
 function qStr(v: unknown): string | undefined {
   if (typeof v === 'string' && v.trim() !== '') return v.trim();
@@ -69,19 +64,16 @@ function wrap(fn: (req: Request, res: Response) => Promise<unknown>) {
 function serviceStatus(env: Env) {
   return {
     ai: { configured: env.AI_API_KEY.trim() !== '', enabled: true },
-    reddit: {
-      configured: env.REDDIT_CLIENT_ID.trim() !== '' && env.REDDIT_CLIENT_SECRET.trim() !== '',
-      enabled: env.ENABLE_REDDIT,
-    },
     telegram: { configured: env.TELEGRAM_BOT_TOKEN.trim() !== '', enabled: env.ENABLE_TELEGRAM },
     apify: { configured: env.APIFY_TOKEN.trim() !== '', enabled: env.ENABLE_APIFY },
+    rss: { configured: true, enabled: env.ENABLE_RSS },
+    greenhouse: { configured: true, enabled: env.ENABLE_GREENHOUSE },
+    lever: { configured: true, enabled: env.ENABLE_LEVER },
     manualImport: { configured: true, enabled: env.ENABLE_MANUAL_IMPORT },
-    hackernews: { configured: true, enabled: env.ENABLE_HN },
-    googleAlerts: { configured: true, enabled: env.ENABLE_GOOGLE_ALERTS },
   };
 }
 
-function parseFilters(req: Request): ProblemFilters {
+function parseFilters(req: Request): JobFilters {
   const status = qStr(req.query.status);
   const sort = qStr(req.query.sort);
   let from = qStr(req.query.from);
@@ -97,11 +89,10 @@ function parseFilters(req: Request): ProblemFilters {
     minScore: qNum(req.query.minScore),
     from,
     to,
-    productType: qStr(req.query.productType),
+    workMode: qStr(req.query.workMode),
+    tier: qNum(req.query.tier),
     keyword: qStr(req.query.keyword),
-    isProblem: qBool(req.query.isProblem),
-    hasEvidence: qBool(req.query.hasEvidence),
-    classifiedOnly: qBool(req.query.classifiedOnly),
+    matchedOnly: qBool(req.query.matchedOnly),
     sort: sort && (SORT_KEYS as readonly string[]).includes(sort) ? (sort as SortKey) : undefined,
     limit: qNum(req.query.limit),
     offset: qNum(req.query.offset),
@@ -124,21 +115,22 @@ export function createApiRouter(ctx: ServerContext): Router {
       sources: ctx.dash.distinctSources(),
       findingStatuses: FINDING_STATUSES,
       sortKeys: SORT_KEYS,
-      productTypes: PRODUCT_TYPES,
+      workModes: WORK_MODES,
+      seniorityLevels: SENIORITY_LEVELS,
       manualSourceTypes: MANUAL_SOURCE_TYPES,
       services: serviceStatus(ctx.resolveEnv()),
     });
   });
 
-  // ---- Problems -----------------------------------------------------------
-  router.get('/problems', (req, res) => {
+  // ---- Jobs ----------------------------------------------------------------
+  router.get('/jobs', (req, res) => {
     const filters = parseFilters(req);
-    const { items, total } = ctx.dash.listProblems(filters);
+    const { items, total } = ctx.dash.listJobs(filters);
     res.json({ items, total, limit: filters.limit ?? 50, offset: filters.offset ?? 0 });
   });
 
-  router.get('/problems/:id', (req, res) => {
-    const detail = ctx.dash.getProblemDetail(req.params.id);
+  router.get('/jobs/:id', (req, res) => {
+    const detail = ctx.dash.getJobDetail(req.params.id);
     if (!detail) {
       res.status(404).json({ error: 'Not found' });
       return;
@@ -146,7 +138,7 @@ export function createApiRouter(ctx: ServerContext): Router {
     res.json(detail);
   });
 
-  router.patch('/problems/:id/status', (req, res) => {
+  router.patch('/jobs/:id/status', (req, res) => {
     const body = (req.body ?? {}) as { status?: string; notes?: string | null };
     if (body.status !== undefined && !(FINDING_STATUSES as string[]).includes(body.status)) {
       res.status(400).json({ error: `Invalid status. Allowed: ${FINDING_STATUSES.join(', ')}` });
@@ -167,23 +159,81 @@ export function createApiRouter(ctx: ServerContext): Router {
     }
   });
 
-  // Bulk-delete problems (source items + their classifications/findings).
-  router.post('/problems/delete', (req, res) => {
+  // Bulk-delete jobs (source items + their matches/findings).
+  router.post('/jobs/delete', (req, res) => {
     const ids = (req.body as { ids?: unknown })?.ids;
     if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string')) {
       res.status(400).json({ error: 'Body must be { ids: string[] }.' });
       return;
     }
-    const deleted = ctx.dash.deleteProblems(ids as string[]);
+    const deleted = ctx.dash.deleteJobs(ids as string[]);
     res.json({ deleted });
   });
 
-  router.delete('/problems/:id', (req, res) => {
-    const deleted = ctx.dash.deleteProblems([req.params.id ?? '']);
+  router.delete('/jobs/:id', (req, res) => {
+    const deleted = ctx.dash.deleteJobs([req.params.id ?? '']);
     res.json({ deleted });
   });
 
-  // ---- Runs & Reports -----------------------------------------------------
+  // ---- Profile & CV ----------------------------------------------------------
+  router.get('/profile', (_req, res) => {
+    res.json({
+      preferences: ctx.profile.getPreferences(),
+      cv: ctx.profile.getCvInfo(),
+      workModes: WORK_MODES,
+      seniorityLevels: SENIORITY_LEVELS,
+    });
+  });
+
+  router.post('/profile/preferences', (req, res) => {
+    try {
+      const saved = ctx.profile.savePreferences(req.body ?? {});
+      res.json({ ok: true, preferences: saved });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // CV upload as JSON: { fileName, dataBase64 }. Text is extracted server-side
+  // (pdf-parse / mammoth) and only the metadata is ever returned.
+  router.post(
+    '/profile/cv',
+    wrap(async (req, res) => {
+      const body = (req.body ?? {}) as { fileName?: string; dataBase64?: string };
+      const fileName = (body.fileName ?? '').trim();
+      const dataBase64 = (body.dataBase64 ?? '').trim();
+      if (fileName === '' || dataBase64 === '') {
+        res.status(400).json({ error: 'Body must be { fileName, dataBase64 }.' });
+        return;
+      }
+      let buffer: Buffer;
+      try {
+        buffer = Buffer.from(dataBase64, 'base64');
+      } catch {
+        res.status(400).json({ error: 'dataBase64 is not valid base64.' });
+        return;
+      }
+      if (buffer.length === 0 || buffer.length > MAX_CV_BYTES) {
+        res.status(400).json({ error: `CV must be between 1 byte and ${MAX_CV_BYTES} bytes.` });
+        return;
+      }
+      try {
+        const text = await extractCvText({ fileName, buffer });
+        const info = ctx.profile.saveCv({ fileName, text });
+        logger.info('CV uploaded', { fileName, chars: info.chars });
+        res.json({ ok: true, cv: info });
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+      }
+    }),
+  );
+
+  router.delete('/profile/cv', (_req, res) => {
+    const cleared = ctx.profile.clearCv();
+    res.json({ ok: true, cleared });
+  });
+
+  // ---- Runs & Reports -------------------------------------------------------
   router.get('/runs', (_req, res) => {
     res.json({ runs: ctx.dash.listRuns() });
   });
@@ -201,7 +251,7 @@ export function createApiRouter(ctx: ServerContext): Router {
     res.json(report);
   });
 
-  // ---- Settings -----------------------------------------------------------
+  // ---- Settings ---------------------------------------------------------------
   router.get('/settings', (_req, res) => {
     const fields = ctx.settings.getFieldStates();
     const groups = SETTING_GROUPS.map((g) => ({
@@ -236,7 +286,7 @@ export function createApiRouter(ctx: ServerContext): Router {
     res.json({ ok: true, cleared, fields: ctx.settings.getFieldStates() });
   });
 
-  // ---- Connection tests (user-triggered only) -----------------------------
+  // ---- Connection tests (user-triggered only) --------------------------------
   router.post(
     '/test/:service',
     wrap(async (req, res) => {
@@ -250,7 +300,7 @@ export function createApiRouter(ctx: ServerContext): Router {
     }),
   );
 
-  // ---- Sources catalog ----------------------------------------------------
+  // ---- Sources catalog --------------------------------------------------------
   router.get('/sources', (_req, res) => {
     const env = ctx.resolveEnv();
     const config = ctx.reloadConfig();
@@ -268,7 +318,7 @@ export function createApiRouter(ctx: ServerContext): Router {
     res.json(preview);
   });
 
-  // ---- Run the full daily pipeline (all enabled FREE sources) --------------
+  // ---- Run the full daily pipeline (all enabled FREE sources) ------------------
   router.post(
     '/run/daily',
     wrap(async (req, res) => {
@@ -290,7 +340,7 @@ export function createApiRouter(ctx: ServerContext): Router {
     }),
   );
 
-  // ---- Run a single source ------------------------------------------------
+  // ---- Run a single source ------------------------------------------------------
   router.post(
     '/run/source/:name',
     wrap(async (req, res) => {
@@ -322,7 +372,7 @@ export function createApiRouter(ctx: ServerContext): Router {
     }),
   );
 
-  // ---- Generate the weekly memo (no AI / Telegram required) ----------------
+  // ---- Generate the weekly memo (no AI / Telegram required) ---------------------
   router.post(
     '/run/weekly',
     wrap(async (req, res) => {
@@ -354,14 +404,14 @@ export function createApiRouter(ctx: ServerContext): Router {
         reportId,
         title: memo.title,
         body: memo.body,
-        themeCount: memo.themeCount,
-        problemCount: memo.problemCount,
+        jobCount: memo.jobCount,
+        tierCounts: memo.tierCounts,
         telegramSent,
       });
     }),
   );
 
-  // ---- Manual import ------------------------------------------------------
+  // ---- Manual import --------------------------------------------------------------
   router.post(
     '/import',
     wrap(async (req, res) => {
@@ -374,7 +424,7 @@ export function createApiRouter(ctx: ServerContext): Router {
         sourceType?: string;
         url?: string;
         rawText?: string;
-        tags?: string;
+        company?: string;
         splitEntries?: boolean;
         mode?: string;
       };
@@ -388,17 +438,23 @@ export function createApiRouter(ctx: ServerContext): Router {
         ? (body.sourceType as ManualSourceType)
         : 'other';
 
-      const classifier = buildClassifier(env, { mock: body.mode === 'mock' });
+      const matcher = buildMatcher(env, { mock: body.mode === 'mock' });
       const config = ctx.reloadConfig();
       const result = await runManualImport(
         {
           sourceType,
           url: body.url,
           rawText,
-          tags: body.tags,
+          company: body.company,
           splitEntries: body.splitEntries,
         },
-        { repo: ctx.repo, classifier, config },
+        {
+          repo: ctx.repo,
+          matcher,
+          config,
+          cvText: ctx.profile.getCvText(),
+          preferences: ctx.profile.getPreferences(),
+        },
       );
       res.json(result);
     }),

@@ -437,11 +437,11 @@ tbody tr.clickable:hover {
   background: #eef0f3;
   color: var(--muted);
 }
-.pill.needs_interview {
+.pill.applied {
   background: var(--amber-soft);
   color: var(--amber);
 }
-.pill.tested {
+.pill.interviewing {
   background: #ede9fe;
   color: #6d28d9;
 }

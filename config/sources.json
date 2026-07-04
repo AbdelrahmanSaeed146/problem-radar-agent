@@ -1,5 +1,5 @@
 {
-  "_comment": "Job feeds are fully config-driven — add a feed URL or board slug here and it is picked up with NO code change. Seeded from the fallback source list (no JOB-SOURCES-RESEARCH.md was present). If a research agent produces one, append its Grade-A sources here.",
+  "_comment": "Job feeds are fully config-driven — add a feed URL or board slug here and it is picked up with NO code change. Grade-A set wired from docs/JOB-SOURCES-RESEARCH.md (2026-07-04): direct employer ATS feeds (Greenhouse/Lever verified live; Ashby/Workable ride the generic 'json' feed parser), plus RemoteOK + WeWorkRemotely front-end RSS from the spec seed. Wuzzuf/Bayt/LinkedIn/Indeed need Apify (see config/apify.json, OFF by default).",
   "rss": {
     "enabled": true,
     "feeds": [
@@ -12,21 +12,51 @@
       {
         "name": "weworkremotely",
         "type": "rss",
-        "url": "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+        "url": "https://weworkremotely.com/categories/remote-front-end-programming-jobs.rss",
+        "tags": ["remote", "frontend"]
+      },
+      {
+        "name": "himalayas",
+        "type": "json",
+        "url": "https://himalayas.app/jobs/api?keywords=angular&limit=50",
         "tags": ["remote"]
+      },
+      {
+        "name": "notion",
+        "type": "json",
+        "url": "https://api.ashbyhq.com/posting-api/job-board/notion",
+        "tags": ["ats", "remote-friendly"]
+      },
+      {
+        "name": "deel",
+        "type": "json",
+        "url": "https://api.ashbyhq.com/posting-api/job-board/deel",
+        "tags": ["ats", "remote-first"]
+      },
+      {
+        "name": "instabug",
+        "type": "json",
+        "url": "https://apply.workable.com/api/v1/widget/accounts/instabug",
+        "tags": ["ats", "egypt"]
+      },
+      {
+        "name": "vezeeta",
+        "type": "json",
+        "url": "https://apply.workable.com/api/v1/widget/accounts/vezeeta",
+        "tags": ["ats", "egypt"]
       }
     ]
   },
   "greenhouse": {
     "enabled": true,
-    "boards": ["instabug", "deel"]
+    "boards": ["careem", "tamara"]
   },
   "lever": {
-    "enabled": false,
-    "boards": []
+    "enabled": true,
+    "boards": ["toptal"]
   },
   "apify": {
     "enabled": false,
-    "actors": []
+    "actors": ["wuzzuf", "bayt", "linkedin_jobs", "indeed"]
   }
 }

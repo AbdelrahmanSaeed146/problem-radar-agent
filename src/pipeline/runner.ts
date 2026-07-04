@@ -2,8 +2,8 @@
  * Unified pipeline runner used by the dashboard.
  *
  * Handles both a full daily scan and single-source runs, records per-source
- * results in `source_runs` (for the Sources page), then classifies + scores the
- * newly collected candidates and — for a daily run — builds/sends the report.
+ * results in `source_runs` (for the Sources page), then matches + scores the
+ * newly collected postings and — for a daily run — builds/sends the report.
  *
  * Safety:
  *   - Only runs collectors that are `enabled` (a disabled/mis-configured source
@@ -15,18 +15,19 @@
  */
 import type { AppConfig } from '../config/loadConfig.js';
 import type { Env } from '../config/validateEnv.js';
-import type { AiClassifier } from '../ai/AiClassifier.js';
+import type { JobMatcher } from '../ai/JobMatcher.js';
 import { logger } from '../util/logger.js';
 import type { Repository, RunStatus } from '../storage/repository.js';
 import type { SourceCollector } from '../sources/SourceCollector.js';
-import { classifyCandidates } from './classify.js';
+import type { ProfilePreferences } from '../profile/profileService.js';
+import { matchJobs } from './match.js';
 import {
   dailyTitle,
   formatDailyReport,
   type DailyFinding,
 } from '../reports/formatTelegramMessage.js';
 import { sendReport, type TelegramClient } from '../reports/telegramClient.js';
-import type { ProblemCandidate, RunType } from '../types.js';
+import type { JobPosting, RunType } from '../types.js';
 
 export type RunnerDeps = {
   env: Env;
@@ -34,8 +35,10 @@ export type RunnerDeps = {
   repo: Repository;
   /** ALL known collectors (enabled or not). */
   collectors: SourceCollector[];
-  classifier: AiClassifier;
+  matcher: JobMatcher;
   telegram: TelegramClient;
+  cvText: string;
+  preferences: ProfilePreferences;
   since: Date;
   mode: 'mock' | 'auto';
 };
@@ -66,8 +69,8 @@ export type RunnerSummary = {
   kept: number;
   inserted: number;
   skippedDuplicates: number;
-  classified: number;
-  classifyErrors: number;
+  matched: number;
+  matchErrors: number;
   reported: number;
   telegramSent: boolean;
   reportId: string | null;
@@ -81,7 +84,8 @@ export async function runPipeline(
   deps: RunnerDeps,
   opts: RunnerOptions = {},
 ): Promise<RunnerSummary> {
-  const { env, config, repo, collectors, classifier, telegram, since, mode } = deps;
+  const { env, config, repo, collectors, matcher, telegram, cvText, preferences, since, mode } =
+    deps;
   const runType: RunType = opts.runType ?? (opts.sourceNames ? 'manual' : 'daily');
   const withReport = opts.withReport ?? runType === 'daily';
   const runId = repo.createRun(runType);
@@ -92,8 +96,8 @@ export async function runPipeline(
   let totalKept = 0;
   let totalInserted = 0;
   let totalSkipped = 0;
-  let totalClassified = 0;
-  let totalClassifyErrors = 0;
+  let totalMatched = 0;
+  let totalMatchErrors = 0;
   let budget = env.AI_MAX_CANDIDATES_PER_RUN;
 
   try {
@@ -128,7 +132,7 @@ export async function runPipeline(
 
       let collected = 0;
       let kept = 0;
-      let classified = 0;
+      let matched = 0;
       let status: RunStatus = 'success';
       let error: string | null = null;
       let metadata: Record<string, unknown> | null = null;
@@ -146,21 +150,21 @@ export async function runPipeline(
             logger.warn(`collect[${item.collector.name}]: ${e}`);
         }
 
-        const { inserted, skipped } = repo.insertSourceItems(result.candidates);
+        const { inserted, skipped } = repo.insertJobs(result.candidates);
         totalInserted += inserted;
         totalSkipped += skipped;
 
-        // Classify this source's newly-inserted candidates, within the shared budget.
+        // Match this source's newly-inserted postings, within the shared AI budget.
         if (budget > 0 && result.candidates.length > 0) {
-          const newIds = new Set(result.candidates.map((c: ProblemCandidate) => c.id));
+          const newIds = new Set(result.candidates.map((j: JobPosting) => j.id));
           const pending = repo
-            .getUnclassifiedCandidates()
-            .filter((c) => newIds.has(c.id))
+            .getUnmatchedJobs()
+            .filter((j) => newIds.has(j.id))
             .slice(0, budget);
-          const outcome = await classifyCandidates(pending, { repo, classifier, config });
-          classified = outcome.classified;
-          totalClassified += outcome.classified;
-          totalClassifyErrors += outcome.classifyErrors;
+          const outcome = await matchJobs(pending, { repo, matcher, config, cvText, preferences });
+          matched = outcome.matched;
+          totalMatched += outcome.matched;
+          totalMatchErrors += outcome.matchErrors;
           allFindings.push(...outcome.findings);
           budget -= pending.length;
         }
@@ -176,7 +180,7 @@ export async function runPipeline(
         status,
         collected,
         kept,
-        classified,
+        classified: matched,
         error,
         metadata,
       });
@@ -189,7 +193,7 @@ export async function runPipeline(
         finishedAt: new Date().toISOString(),
         collected,
         kept,
-        classified,
+        classified: matched,
         error,
         metadata,
       });
@@ -219,7 +223,7 @@ export async function runPipeline(
       status: 'success',
       collected: totalCollected,
       filtered: totalKept,
-      classified: totalClassified,
+      classified: totalMatched,
       reported,
     });
 
@@ -230,8 +234,8 @@ export async function runPipeline(
       kept: totalKept,
       inserted: totalInserted,
       skippedDuplicates: totalSkipped,
-      classified: totalClassified,
-      classifyErrors: totalClassifyErrors,
+      matched: totalMatched,
+      matchErrors: totalMatchErrors,
       reported,
       telegramSent,
       reportId,

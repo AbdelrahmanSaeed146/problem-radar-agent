@@ -6,19 +6,19 @@
     "maxItems": 40
   },
   "wuzzuf": {
-    "actorId": "apify/web-scraper",
-    "searchUrls": [],
+    "actorId": "shahidirfan/wuzzuf-jobs-scraper",
+    "queries": ["Angular", "Frontend"],
     "maxItems": 40
   },
   "bayt": {
-    "actorId": "apify/web-scraper",
-    "searchUrls": [],
+    "actorId": "blackfalcondata/bayt-scraper",
+    "queries": ["Angular Developer"],
     "maxItems": 40
   },
   "indeed": {
     "actorId": "misceres/indeed-scraper",
     "queries": ["Angular Developer"],
-    "location": "Egypt",
+    "country": "EG",
     "maxItems": 40
   }
 }

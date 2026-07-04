@@ -1,10 +1,10 @@
 /**
  * Source catalog for the Sources page — merges each source's feature flags,
- * credential/config readiness, and last run into one list the UI renders.
+ * config readiness, and last run into one list the UI renders.
  *
- * `runnable` sources have collectors (Reddit, HN, Apify actors) and get run
- * buttons. Manual/Google-Alerts are handled via the Manual Import page; Telegram
- * is a notification, not a collector.
+ * `runnable` sources have collectors (RSS, Greenhouse, Lever, Apify actors) and
+ * get run buttons. Manual import is handled via its own page; Telegram is a
+ * notification, not a collector.
  */
 import type { Env } from '../config/validateEnv.js';
 import type { AppConfig } from '../config/loadConfig.js';
@@ -15,7 +15,7 @@ import type { SourceRunInfo } from '../storage/dashboardRepo.js';
 export type SourceCatalogEntry = {
   key: string;
   label: string;
-  kind: 'reddit' | 'hackernews' | 'manual' | 'google_alerts' | 'apify' | 'telegram';
+  kind: 'rss' | 'greenhouse' | 'lever' | 'manual' | 'apify' | 'telegram';
   costClass: 'free' | 'paid' | 'none';
   enabled: boolean;
   configured: boolean;
@@ -34,43 +34,68 @@ export function buildSourceCatalog(
   lastRuns: Record<string, SourceRunInfo>,
 ): SourceCatalogEntry[] {
   const entries: SourceCatalogEntry[] = [];
-  const redditConfigured =
-    env.REDDIT_CLIENT_ID.trim() !== '' && env.REDDIT_CLIENT_SECRET.trim() !== '';
 
-  // Reddit
+  // RSS / JSON feeds
+  const feedCount = config.sources.rss?.feeds.length ?? 0;
   entries.push({
-    key: 'reddit',
-    label: 'Reddit',
-    kind: 'reddit',
+    key: 'rss',
+    label: `Job feeds — RSS/JSON (${feedCount} configured)`,
+    kind: 'rss',
     costClass: 'free',
-    enabled: env.ENABLE_REDDIT,
-    configured: redditConfigured,
-    ready: env.ENABLE_REDDIT && redditConfigured,
-    reason: !env.ENABLE_REDDIT
-      ? 'Disabled — enable Reddit in Settings.'
-      : !redditConfigured
-        ? 'Add REDDIT_CLIENT_ID + REDDIT_CLIENT_SECRET in Settings.'
+    enabled: env.ENABLE_RSS,
+    configured: feedCount > 0,
+    ready: env.ENABLE_RSS && feedCount > 0,
+    reason: !env.ENABLE_RSS
+      ? 'Disabled — enable RSS/JSON feeds in Settings.'
+      : feedCount === 0
+        ? 'Add feeds to config/sources.json → rss.feeds.'
         : null,
     runnable: true,
     isPaid: false,
     hint: null,
-    lastRun: lastRuns.reddit ?? null,
+    lastRun: lastRuns.rss ?? null,
   });
 
-  // Hacker News
+  // Greenhouse boards
+  const ghBoards = config.sources.greenhouse?.boards.length ?? 0;
   entries.push({
-    key: 'hackernews',
-    label: 'Hacker News',
-    kind: 'hackernews',
+    key: 'greenhouse',
+    label: `Greenhouse boards (${ghBoards} configured)`,
+    kind: 'greenhouse',
     costClass: 'free',
-    enabled: env.ENABLE_HN,
-    configured: true,
-    ready: env.ENABLE_HN,
-    reason: env.ENABLE_HN ? null : 'Disabled — enable Hacker News in Settings.',
+    enabled: env.ENABLE_GREENHOUSE,
+    configured: ghBoards > 0,
+    ready: env.ENABLE_GREENHOUSE && ghBoards > 0,
+    reason: !env.ENABLE_GREENHOUSE
+      ? 'Disabled — enable Greenhouse in Settings.'
+      : ghBoards === 0
+        ? 'Add board slugs to config/sources.json → greenhouse.boards.'
+        : null,
     runnable: true,
     isPaid: false,
     hint: null,
-    lastRun: lastRuns.hackernews ?? null,
+    lastRun: lastRuns.greenhouse ?? null,
+  });
+
+  // Lever boards
+  const leverBoards = config.sources.lever?.boards.length ?? 0;
+  entries.push({
+    key: 'lever',
+    label: `Lever boards (${leverBoards} configured)`,
+    kind: 'lever',
+    costClass: 'free',
+    enabled: env.ENABLE_LEVER,
+    configured: leverBoards > 0,
+    ready: env.ENABLE_LEVER && leverBoards > 0,
+    reason: !env.ENABLE_LEVER
+      ? 'Disabled — enable Lever in Settings.'
+      : leverBoards === 0
+        ? 'Add board slugs to config/sources.json → lever.boards.'
+        : null,
+    runnable: true,
+    isPaid: false,
+    hint: null,
+    lastRun: lastRuns.lever ?? null,
   });
 
   // Manual import
@@ -85,24 +110,8 @@ export function buildSourceCatalog(
     reason: env.ENABLE_MANUAL_IMPORT ? null : 'Disabled — enable Manual import in Settings.',
     runnable: false,
     isPaid: false,
-    hint: 'Paste text on the Manual Import page.',
-    lastRun: lastRuns.manual ?? lastRuns.google_alert ?? null,
-  });
-
-  // Google Alerts (manual import subtype)
-  entries.push({
-    key: 'google_alerts',
-    label: 'Google Alerts (manual import)',
-    kind: 'google_alerts',
-    costClass: 'none',
-    enabled: env.ENABLE_GOOGLE_ALERTS,
-    configured: true,
-    ready: env.ENABLE_GOOGLE_ALERTS,
-    reason: env.ENABLE_GOOGLE_ALERTS ? null : 'Disabled — enable Google Alerts in Settings.',
-    runnable: false,
-    isPaid: false,
-    hint: 'Paste your Google Alerts email/text on the Manual Import page (source type: Google Alerts).',
-    lastRun: null,
+    hint: 'Paste a job posting on the Manual Import page.',
+    lastRun: lastRuns.manual ?? null,
   });
 
   // Apify actors

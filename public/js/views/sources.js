@@ -18,7 +18,7 @@ function statusPill(s) {
 function lastRunLine(s) {
   const lr = s.lastRun;
   if (!lr) return h('div', { class: 'muted', style: 'font-size:12px' }, t('sources.noRuns'));
-  const bits = `${lr.status} · collected ${lr.collected} · kept ${lr.kept} · classified ${lr.classified}`;
+  const bits = `${lr.status} · collected ${lr.collected} · kept ${lr.kept} · matched ${lr.classified}`;
   return h('div', { style: 'font-size:12px;margin-top:6px' }, [
     h('span', { class: `pill ${lr.status === 'success' ? 'ok' : 'dead'}` }, lr.mode),
     ' ',
@@ -41,7 +41,7 @@ function showResult(box, summary, mode) {
     mode,
     c: p.collected ?? summary.collected ?? 0,
     k: p.kept ?? summary.kept ?? 0,
-    cl: p.classified ?? summary.classified ?? 0,
+    cl: p.classified ?? summary.matched ?? 0,
   });
   clear(box).append(
     h(
@@ -49,9 +49,9 @@ function showResult(box, summary, mode) {
       { class: `result-line ${ok ? 'ok' : 'err'}` },
       `${ok ? '✓' : '✕'} ${p.error ? p.error : line}`,
     ),
-    ok && (p.classified > 0 || summary.classified > 0)
+    ok && (p.classified > 0 || summary.matched > 0)
       ? h('div', { class: 'row', style: 'margin-top:8px' }, [
-          h('a', { class: 'btn sm primary', href: '#/problems' }, t('common.viewInProblems')),
+          h('a', { class: 'btn sm primary', href: '#/jobs' }, t('common.viewInJobs')),
         ])
       : ok
         ? h('div', { class: 'muted', style: 'margin-top:6px;font-size:12px' }, t('sources.noNew'))
@@ -139,7 +139,7 @@ function sourceCard(s) {
         ),
       );
     }
-  } else if (s.kind === 'manual' || s.kind === 'google_alerts') {
+  } else if (s.kind === 'manual') {
     actions.append(h('a', { class: 'btn sm', href: '#/import' }, t('sources.goImport')));
   } else if (s.kind === 'telegram') {
     actions.append(h('a', { class: 'btn sm', href: '#/settings' }, t('sources.configure')));
@@ -182,11 +182,11 @@ export async function render(root) {
         h(
           'div',
           { class: 'result-line ok' },
-          `✓ ${t('sources.dailyResult', { mode: res.mode, c: su.collected, k: su.kept, i: su.inserted, cl: su.classified, r: su.reported })}`,
+          `✓ ${t('sources.dailyResult', { mode: res.mode, c: su.collected, k: su.kept, i: su.inserted, cl: su.matched, r: su.reported })}`,
         ),
-        su.classified > 0
+        su.matched > 0
           ? h('div', { class: 'row', style: 'margin-top:8px' }, [
-              h('a', { class: 'btn sm primary', href: '#/problems' }, t('common.viewInProblems')),
+              h('a', { class: 'btn sm primary', href: '#/jobs' }, t('common.viewInJobs')),
             ])
           : h(
               'div',
