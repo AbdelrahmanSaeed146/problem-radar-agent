@@ -1,85 +1,68 @@
 /**
- * Core domain types shared across the pipeline.
+ * Core domain types shared across the pipeline (job-hunter domain).
  *
- * These mirror the data models in the project plan (section 8). They are kept
- * dependency-free so any module can import them without pulling in runtime code.
+ * Kept dependency-free so any module can import them without pulling in runtime
+ * code. A `JobPosting` is a normalized, source-agnostic job advert; a `JobMatch`
+ * is the AI matcher's verdict for that posting against the user's CV + prefs.
  */
 
-export type SourceKind = 'reddit' | 'hackernews' | 'google_alert' | 'apify' | 'manual';
+/** Job feeds behind the SourceCollector seam. */
+export type SourceKind = 'rss' | 'greenhouse' | 'lever' | 'apify' | 'manual';
 
 export type Language = 'ar' | 'en' | 'unknown';
 
-export type ProductType =
-  | 'software'
-  | 'saas'
-  | 'template'
-  | 'service'
-  | 'physical_product'
-  | 'digital_product'
-  | 'local_service'
-  | 'content_product';
+/** How the role is worked. All are selectable in the profile. */
+export type WorkMode = 'remote' | 'onsite' | 'hybrid' | 'unknown';
 
-/** A normalized, source-agnostic candidate ready for filtering/classification. */
-export type ProblemCandidate = {
+/** Geo ladder: 1 = Egypt, 2 = Gulf/MENA, 3 = international / remote. */
+export type GeoTier = 1 | 2 | 3;
+
+/** A normalized, source-agnostic job posting ready for filtering/matching. */
+export type JobPosting = {
   id: string;
   source: SourceKind;
   sourceUrl: string;
+  /** Direct apply link when the source exposes one (else falls back to sourceUrl). */
+  applyUrl?: string;
   sourceCreatedAt?: string;
   firstSeenAt: string;
 
   title: string;
-  body?: string;
+  company?: string;
+  location?: string;
+  /** Work mode as parsed from the posting text (before the AI's own judgement). */
+  workModeRaw?: WorkMode;
+  description?: string;
   snippet?: string;
-  commentsSample?: string[];
+  /** Skills/tags advertised by the posting. */
+  tags?: string[];
+  salary?: string;
 
-  subreddit?: string;
   language?: Language;
-
-  /**
-   * Source engagement signals, when available. Used later for ranking and the
-   * "popular post bypasses the keyword filter" escape hatch. Generic across
-   * sources (Reddit upvotes/comments, reviews rating, etc.).
-   */
-  engagement?: {
-    score?: number; // upvotes / rating
-    numComments?: number;
-    upvoteRatio?: number;
-  };
 
   contentHash: string;
 };
 
-/** The strict JSON shape the AI classifier must return (validated with Zod in Phase 1). */
-export type ProblemClassification = {
-  is_problem: boolean;
-
-  pain_score: number;
-  money_signal_score: number;
-  urgency_score: number;
-  frequency_signal_score: number;
-  solo_feasibility_score: number;
-  egypt_fit_score: number;
-
-  target_user: string | null;
-  problem_summary: string | null;
-  current_bad_solution: string | null;
-  possible_offer: string | null;
-  product_type: ProductType[];
-
-  manual_mvp: string | null;
-  next_action: string | null;
-  reject_reason: string | null;
-
-  /**
-   * A short quote copied (or tightly grounded) from the provided post/comment
-   * text that supports the problem. Required for any accepted problem
-   * (is_problem === true) — the agent must never invent evidence.
-   */
-  evidence_quote: string | null;
+/**
+ * The strict JSON shape the AI matcher must return (validated with Zod).
+ * Mirrors the conversion spec exactly: match_score, geo_tier, work_mode,
+ * reasons[], red_flags[], apply_url.
+ */
+export type JobMatch = {
+  /** 0–100 fit between the CV/prefs and the posting. */
+  match_score: number;
+  geo_tier: GeoTier;
+  work_mode: WorkMode;
+  /** Short, grounded reasons the role fits (first one doubles as the "why" line). */
+  reasons: string[];
+  /** Concerns/mismatches (e.g. seniority gap, no remote, sponsorship missing). */
+  red_flags: string[];
+  /** Best apply URL the model could identify (may echo the posting URL). */
+  apply_url: string | null;
 };
 
-/** Lifecycle of a human-reviewed finding. */
-export type FindingStatus = 'new' | 'saved' | 'rejected' | 'needs_interview' | 'tested' | 'dead';
+/** Lifecycle of a human-reviewed job match. */
+export type FindingStatus = 'new' | 'saved' | 'applied' | 'interviewing' | 'rejected' | 'dead';
 
 /** What kind of run produced a batch of work. */
 export type RunType = 'daily' | 'weekly' | 'manual';

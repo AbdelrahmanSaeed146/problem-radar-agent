@@ -1,38 +1,20 @@
 {
   "include": {
-    "ar": [
-      "مشكلة",
-      "حد يعرف حل",
-      "زهقت",
-      "مش لاقي",
-      "بديل",
-      "غالي جدا",
-      "بيكلفني",
-      "بتعملوا إيه",
-      "حد جرب",
-      "محتاج طريقة",
-      "بضيع وقت",
-      "مش عارف أتابع",
-      "بعملها يدوي",
-      "إكسيل",
-      "واتساب",
-      "ورق"
-    ],
+    "ar": ["مطور", "مهندس برمجيات", "فرونت اند", "واجهة أمامية", "أنجولار", "عن بعد"],
     "en": [
-      "problem",
-      "struggling",
-      "frustrated",
-      "too expensive",
-      "any alternative",
-      "manual process",
-      "spreadsheet",
-      "wasting time",
-      "can't find",
-      "need a better way",
-      "how do you manage",
-      "i already pay for",
-      "cost me",
-      "lost money"
+      "angular",
+      "frontend",
+      "front-end",
+      "front end",
+      "typescript",
+      "javascript",
+      "web developer",
+      "software engineer",
+      "ui engineer",
+      "spa",
+      "rxjs",
+      "ngrx",
+      "developer"
     ]
   }
 }

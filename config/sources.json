@@ -1,42 +1,29 @@
 {
-  "reddit": {
+  "_comment": "Job feeds are fully config-driven — add a feed URL or board slug here and it is picked up with NO code change. Seeded from the fallback source list (no JOB-SOURCES-RESEARCH.md was present). If a research agent produces one, append its Grade-A sources here.",
+  "rss": {
     "enabled": true,
-    "subreddits": [
-      "Egypt",
-      "AskEgypt",
-      "smallbusiness",
-      "Entrepreneur",
-      "freelance",
-      "Parenting",
-      "Pets",
-      "HomeImprovement",
-      "Teachers",
-      "Frugal",
-      "BuyItForLife",
-      "Accounting",
-      "excel",
-      "GoogleSheets"
-    ],
-    "sort": "new",
-    "timeRange": "day",
-    "maxPostsPerSubreddit": 30,
-    "maxCommentsPerPost": 5
-  },
-  "hackernews": {
-    "enabled": false,
-    "queries": [
-      "Ask HN alternatives to",
-      "Ask HN how do you manage",
-      "manual process",
-      "spreadsheet",
-      "workflow",
-      "billing",
-      "documentation"
+    "feeds": [
+      {
+        "name": "remoteok",
+        "type": "json",
+        "url": "https://remoteok.com/api",
+        "tags": ["remote"]
+      },
+      {
+        "name": "weworkremotely",
+        "type": "rss",
+        "url": "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+        "tags": ["remote"]
+      }
     ]
   },
-  "googleAlerts": {
+  "greenhouse": {
+    "enabled": true,
+    "boards": ["instabug", "deel"]
+  },
+  "lever": {
     "enabled": false,
-    "mode": "manual-import"
+    "boards": []
   },
   "apify": {
     "enabled": false,

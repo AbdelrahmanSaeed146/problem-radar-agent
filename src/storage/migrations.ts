@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { getEnv } from '../config/validateEnv.js';
 import { logger } from '../util/logger.js';
 import { openDb, resolveDbPath, type Db } from './db.js';
-import { addColumnIfMissing, applySchema, EXPECTED_TABLES } from './schema.js';
+import { applySchema, EXPECTED_TABLES } from './schema.js';
 
 type Migration = {
   version: number;
@@ -25,55 +25,8 @@ type Migration = {
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
-    name: 'initial_schema',
+    name: 'initial_job_schema',
     up: (db) => applySchema(db),
-  },
-  {
-    version: 2,
-    name: 'add_engagement_and_evidence_quote',
-    up: (db) => {
-      // Engagement signals captured from sources (Reddit upvotes/comments, etc.), JSON.
-      addColumnIfMissing(db, 'source_items', 'engagement', 'TEXT');
-      // Grounding quote produced by the classifier (Phase 1 contract).
-      addColumnIfMissing(db, 'classifications', 'evidence_quote', 'TEXT');
-    },
-  },
-  {
-    version: 3,
-    name: 'add_source_runs',
-    up: (db) => {
-      // Per-source run tracking (drives the Sources page + per-source run buttons).
-      // `metadata` holds source-specific extras as JSON (e.g. Apify actor/run/dataset ids).
-      db.exec(`
-        CREATE TABLE IF NOT EXISTS source_runs (
-          id TEXT PRIMARY KEY,
-          source TEXT NOT NULL,
-          run_id TEXT,
-          mode TEXT NOT NULL DEFAULT 'auto',
-          started_at TEXT NOT NULL,
-          finished_at TEXT,
-          status TEXT NOT NULL,
-          collected_count INTEGER DEFAULT 0,
-          kept_count INTEGER DEFAULT 0,
-          classified_count INTEGER DEFAULT 0,
-          error_message TEXT,
-          metadata TEXT
-        );
-        CREATE INDEX IF NOT EXISTS idx_source_runs_source_started
-          ON source_runs(source, started_at);
-      `);
-    },
-  },
-  {
-    version: 4,
-    name: 'add_theme_key',
-    up: (db) => {
-      // Lightweight clustering key derived from target_user + problem_summary.
-      addColumnIfMissing(db, 'classifications', 'theme_key', 'TEXT');
-      db.exec(
-        'CREATE INDEX IF NOT EXISTS idx_classifications_theme_key ON classifications(theme_key);',
-      );
-    },
   },
 ];
 

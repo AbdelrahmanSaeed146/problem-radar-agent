@@ -1,12 +1,13 @@
 /**
- * Telegram report formatting (plain text).
+ * Telegram report formatting (plain text) — daily "Top N job matches".
  */
-import type { ProblemCandidate, ProblemClassification } from '../types.js';
+import type { GeoTier, JobMatch, JobPosting } from '../types.js';
 
 export type DailyFinding = {
-  candidate: ProblemCandidate;
-  classification: ProblemClassification;
+  job: JobPosting;
+  match: JobMatch;
   finalScore: number;
+  geoTier: GeoTier;
 };
 
 /** Today's date (YYYY-MM-DD) in the given IANA timezone. */
@@ -24,40 +25,34 @@ export function todayInTz(tz: string): string {
 }
 
 export function dailyTitle(tz: string): string {
-  return `Problem Radar — ${todayInTz(tz)}`;
+  return `Job Matches — ${todayInTz(tz)}`;
 }
 
-function field(label: string, value: string | null | undefined): string {
-  const v = value && value.trim() !== '' ? value.trim() : '—';
-  return `${label}:\n${v}`;
-}
+const TIER_BADGE: Record<GeoTier, string> = {
+  1: 'T1 Egypt',
+  2: 'T2 Gulf/MENA',
+  3: 'T3 Intl/Remote',
+};
 
 export function formatFinding(index: number, f: DailyFinding): string {
-  const c = f.classification;
-  return [
-    `${index}) Score: ${f.finalScore.toFixed(1)}`,
-    '',
-    field('Problem', c.problem_summary),
-    '',
-    field('Evidence', c.evidence_quote ? `"${c.evidence_quote}"` : null),
-    '',
-    field('Target', c.target_user),
-    '',
-    field('Bad current solution', c.current_bad_solution),
-    '',
-    field('Possible offer', c.possible_offer),
-    '',
-    field('Manual MVP', c.manual_mvp),
-    '',
-    field('Next action', c.next_action),
-    '',
-    field('Source', f.candidate.sourceUrl),
-  ].join('\n');
+  const { job, match } = f;
+  const company = job.company ? ` @ ${job.company}` : '';
+  const loc = job.location ?? 'location n/a';
+  const why = match.reasons[0] ?? '—';
+  const applyUrl = match.apply_url ?? job.applyUrl ?? job.sourceUrl;
+  const lines = [
+    `${index}) ${Math.round(f.finalScore)}% · ${job.title || '(untitled role)'}${company}`,
+    `${loc} · ${match.work_mode} · [${TIER_BADGE[f.geoTier]}]`,
+    `Why: ${why}`,
+  ];
+  if (match.red_flags.length > 0) lines.push(`Flags: ${match.red_flags.join('; ')}`);
+  lines.push(`Apply: ${applyUrl}`);
+  return lines.join('\n');
 }
 
 export function formatDailyReport(title: string, findings: DailyFinding[]): string {
   if (findings.length === 0) {
-    return `${title}\n\nNo strong findings today.`;
+    return `${title}\n\nNo strong job matches today.`;
   }
   const blocks = findings.map((f, i) => formatFinding(i + 1, f));
   return `${title}\n\n${blocks.join('\n\n')}`;

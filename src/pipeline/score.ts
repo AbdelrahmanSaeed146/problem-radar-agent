@@ -1,32 +1,38 @@
 /**
- * Final scoring + report gating — done in CODE, not by the AI (per the plan).
+ * Final scoring + report gating — done in CODE, not by the AI.
+ *
+ * Final rank = match_score weighted by geo-tier weight, plus a bounded keyword
+ * boost. The authoritative tier comes from the job location (config lists); if
+ * the location doesn't resolve to Egypt/Gulf, we trust the AI's tier when it
+ * claims tier 1/2, otherwise default to tier 3.
  */
 import type { Scoring } from '../config/loadConfig.js';
-import type { ProblemClassification } from '../types.js';
+import type { GeoTier, JobMatch, JobPosting } from '../types.js';
+import { boostFor, resolveGeoTier, tierWeight } from './geo.js';
 
-/** Weighted final score from the AI sub-scores. */
-export function computeFinalScore(c: ProblemClassification, weights: Scoring['weights']): number {
-  const raw =
-    c.pain_score * weights.pain_score +
-    c.money_signal_score * weights.money_signal_score +
-    c.urgency_score * weights.urgency_score +
-    c.frequency_signal_score * weights.frequency_signal_score +
-    c.solo_feasibility_score * weights.solo_feasibility_score +
-    c.egypt_fit_score * weights.egypt_fit_score;
-  // Round to 2 decimals to avoid float noise in storage/sorting.
-  return Math.round(raw * 100) / 100;
+/** The tier used for ranking: code-resolved location wins; AI tier is a fallback. */
+export function effectiveGeoTier(job: JobPosting, match: JobMatch, scoring: Scoring): GeoTier {
+  const resolved = resolveGeoTier(job.location, scoring);
+  if (resolved !== 3) return resolved;
+  return match.geo_tier === 1 || match.geo_tier === 2 ? match.geo_tier : 3;
 }
 
-/** Whether a classification qualifies for the Telegram report. */
-export function passesReportThreshold(
-  c: ProblemClassification,
-  finalScore: number,
+export type ScoreResult = { finalScore: number; geoTier: GeoTier };
+
+/** Weighted final score (0–100) + the tier it was computed with. */
+export function computeFinalScore(
+  job: JobPosting,
+  match: JobMatch,
   scoring: Scoring,
-): boolean {
-  return (
-    c.is_problem &&
-    finalScore >= scoring.minFinalScoreForReport &&
-    c.pain_score >= scoring.minPainScore &&
-    c.money_signal_score >= scoring.minMoneySignalScore
-  );
+): ScoreResult {
+  const geoTier = effectiveGeoTier(job, match, scoring);
+  const weight = tierWeight(geoTier, scoring);
+  const boost = boostFor(job, scoring);
+  const raw = Math.min(100, match.match_score * weight + boost);
+  return { finalScore: Math.round(raw * 100) / 100, geoTier };
+}
+
+/** Whether a match qualifies for the Telegram report. */
+export function passesReportThreshold(finalScore: number, scoring: Scoring): boolean {
+  return finalScore >= scoring.minMatchScoreForReport;
 }

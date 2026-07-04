@@ -1,27 +1,26 @@
 /**
- * Data access for the radar.
+ * Write-path data access for the job hunter.
  *
- * Phase 3 responsibilities: persist normalized candidates (deduped by
- * content_hash), look up existing hashes, query unclassified candidates for the
- * future AI pipeline, and track runs.
+ * Responsibilities: persist normalized job postings (deduped by content_hash),
+ * look up existing hashes, query unmatched postings for the AI matcher, persist
+ * matches, and track runs.
  *
  * Notes:
- *  - Dedup is enforced at the DB layer (UNIQUE content_hash) and we use
- *    INSERT OR IGNORE, so repeated runs never create duplicates.
- *  - Engagement is stored as JSON in `source_items.engagement`.
- *  - The collected comment sample (not a first-class column) is preserved in
- *    `raw_json` so the classifier can use it later, keeping stored data minimal.
+ *  - Dedup is enforced at the DB layer (UNIQUE content_hash) + INSERT OR IGNORE,
+ *    so repeated runs never create duplicates.
+ *  - Tags are stored as a JSON array in `source_items.tags`.
  */
 import { randomUUID } from 'node:crypto';
 import type { Db } from './db.js';
-import { deriveThemeKey } from '../util/theme.js';
 import type {
+  GeoTier,
+  JobMatch,
+  JobPosting,
   Language,
-  ProblemCandidate,
-  ProblemClassification,
   ReportType,
   RunType,
   SourceKind,
+  WorkMode,
 } from '../types.js';
 
 export type RunStatus = 'running' | 'success' | 'error';
@@ -30,56 +29,51 @@ type SourceItemRow = {
   id: string;
   source: string;
   source_url: string;
+  apply_url: string | null;
   source_created_at: string | null;
   first_seen_at: string;
   last_seen_at: string;
   title: string | null;
-  body: string | null;
+  company: string | null;
+  location: string | null;
+  work_mode: string | null;
+  description: string | null;
   snippet: string | null;
-  subreddit: string | null;
+  tags: string | null;
+  salary: string | null;
   language: string | null;
-  engagement: string | null;
-  raw_json: string | null;
   content_hash: string;
   status: string;
 };
 
-function parseEngagement(json: string | null): ProblemCandidate['engagement'] | undefined {
+function parseTags(json: string | null): string[] | undefined {
   if (!json) return undefined;
   try {
-    return JSON.parse(json) as ProblemCandidate['engagement'];
+    const arr = JSON.parse(json) as unknown;
+    if (Array.isArray(arr)) return arr.filter((x): x is string => typeof x === 'string');
   } catch {
-    return undefined;
-  }
-}
-
-function parseCommentsSample(rawJson: string | null): string[] | undefined {
-  if (!rawJson) return undefined;
-  try {
-    const parsed = JSON.parse(rawJson) as { commentsSample?: unknown };
-    if (Array.isArray(parsed.commentsSample)) {
-      return parsed.commentsSample.filter((x): x is string => typeof x === 'string');
-    }
-  } catch {
-    /* ignore malformed raw_json */
+    /* ignore malformed tags */
   }
   return undefined;
 }
 
-function rowToCandidate(r: SourceItemRow): ProblemCandidate {
+function rowToJob(r: SourceItemRow): JobPosting {
   return {
     id: r.id,
     source: r.source as SourceKind,
     sourceUrl: r.source_url,
+    applyUrl: r.apply_url ?? undefined,
     sourceCreatedAt: r.source_created_at ?? undefined,
     firstSeenAt: r.first_seen_at,
     title: r.title ?? '',
-    body: r.body ?? undefined,
+    company: r.company ?? undefined,
+    location: r.location ?? undefined,
+    workModeRaw: (r.work_mode as WorkMode | null) ?? undefined,
+    description: r.description ?? undefined,
     snippet: r.snippet ?? undefined,
-    commentsSample: parseCommentsSample(r.raw_json),
-    subreddit: r.subreddit ?? undefined,
+    tags: parseTags(r.tags),
+    salary: r.salary ?? undefined,
     language: (r.language as Language | null) ?? undefined,
-    engagement: parseEngagement(r.engagement),
     contentHash: r.content_hash,
   };
 }
@@ -87,43 +81,42 @@ function rowToCandidate(r: SourceItemRow): ProblemCandidate {
 export class Repository {
   constructor(private readonly db: Db) {}
 
-  /** Insert candidates, ignoring any whose content_hash already exists. */
-  insertSourceItems(items: ProblemCandidate[]): { inserted: number; skipped: number } {
+  /** Insert postings, ignoring any whose content_hash already exists. */
+  insertJobs(items: JobPosting[]): { inserted: number; skipped: number } {
     const stmt = this.db.prepare(`
       INSERT OR IGNORE INTO source_items
-        (id, source, source_url, source_created_at, first_seen_at, last_seen_at,
-         title, body, snippet, author_hash, subreddit, language, engagement,
-         raw_json, content_hash, status)
+        (id, source, source_url, apply_url, source_created_at, first_seen_at, last_seen_at,
+         title, company, location, work_mode, description, snippet, tags, salary,
+         language, raw_json, content_hash, status)
       VALUES
-        (@id, @source, @source_url, @source_created_at, @first_seen_at, @last_seen_at,
-         @title, @body, @snippet, @author_hash, @subreddit, @language, @engagement,
-         @raw_json, @content_hash, @status)
+        (@id, @source, @source_url, @apply_url, @source_created_at, @first_seen_at, @last_seen_at,
+         @title, @company, @location, @work_mode, @description, @snippet, @tags, @salary,
+         @language, @raw_json, @content_hash, @status)
     `);
 
     let inserted = 0;
-    const tx = this.db.transaction((rows: ProblemCandidate[]) => {
+    const tx = this.db.transaction((rows: JobPosting[]) => {
       const now = new Date().toISOString();
-      for (const c of rows) {
-        const rawJson =
-          c.commentsSample && c.commentsSample.length > 0
-            ? JSON.stringify({ commentsSample: c.commentsSample })
-            : null;
+      for (const j of rows) {
         const info = stmt.run({
-          id: c.id,
-          source: c.source,
-          source_url: c.sourceUrl,
-          source_created_at: c.sourceCreatedAt ?? null,
-          first_seen_at: c.firstSeenAt || now,
+          id: j.id,
+          source: j.source,
+          source_url: j.sourceUrl,
+          apply_url: j.applyUrl ?? null,
+          source_created_at: j.sourceCreatedAt ?? null,
+          first_seen_at: j.firstSeenAt || now,
           last_seen_at: now,
-          title: c.title ?? null,
-          body: c.body ?? null,
-          snippet: c.snippet ?? null,
-          author_hash: null,
-          subreddit: c.subreddit ?? null,
-          language: c.language ?? null,
-          engagement: c.engagement ? JSON.stringify(c.engagement) : null,
-          raw_json: rawJson,
-          content_hash: c.contentHash,
+          title: j.title ?? null,
+          company: j.company ?? null,
+          location: j.location ?? null,
+          work_mode: j.workModeRaw ?? null,
+          description: j.description ?? null,
+          snippet: j.snippet ?? null,
+          tags: j.tags && j.tags.length > 0 ? JSON.stringify(j.tags) : null,
+          salary: j.salary ?? null,
+          language: j.language ?? null,
+          raw_json: null,
+          content_hash: j.contentHash,
           status: 'new',
         });
         if (info.changes > 0) inserted += 1;
@@ -150,13 +143,13 @@ export class Repository {
     return existing;
   }
 
-  /** Candidates that have no classification yet (for the future AI pipeline). */
-  getUnclassifiedCandidates(limit?: number): ProblemCandidate[] {
+  /** Postings that have no match yet (for the AI matcher). */
+  getUnmatchedJobs(limit?: number): JobPosting[] {
     const base = `
       SELECT s.*
       FROM source_items s
-      LEFT JOIN classifications c ON c.source_item_id = s.id
-      WHERE c.id IS NULL AND s.status != 'rejected'
+      LEFT JOIN job_matches m ON m.source_item_id = s.id
+      WHERE m.id IS NULL AND s.status != 'rejected'
       ORDER BY s.first_seen_at DESC
     `;
     const rows = (
@@ -164,64 +157,47 @@ export class Repository {
         ? this.db.prepare(`${base} LIMIT ?`).all(limit)
         : this.db.prepare(base).all()
     ) as SourceItemRow[];
-    return rows.map(rowToCandidate);
+    return rows.map(rowToJob);
   }
 
-  /** Total number of stored source items (diagnostics/reporting). */
+  /** Total number of stored postings (diagnostics/reporting). */
   countSourceItems(): number {
     const row = this.db.prepare('SELECT COUNT(*) AS n FROM source_items').get() as { n: number };
     return row.n;
   }
 
-  /** Persist a classification for a source item. Returns the classification id. */
-  insertClassification(input: {
+  /** Persist a match for a job posting. Returns the match id. */
+  insertMatch(input: {
     sourceItemId: string;
-    classification: ProblemClassification;
+    match: JobMatch;
     finalScore: number;
+    geoTier: GeoTier;
     aiProvider: string;
     aiModel: string;
     aiRawJson?: string | null;
   }): string {
     const id = randomUUID();
-    const c = input.classification;
-    const themeKey = deriveThemeKey(c.target_user, c.problem_summary);
+    const m = input.match;
     this.db
       .prepare(
-        `INSERT INTO classifications
-          (id, source_item_id, classified_at, is_problem, pain_score, money_signal_score,
-           urgency_score, frequency_signal_score, solo_feasibility_score, egypt_fit_score,
-           final_score, target_user, problem_summary, current_bad_solution, possible_offer,
-           product_type, manual_mvp, next_action, reject_reason, evidence_quote, theme_key,
-           ai_provider, ai_model, ai_raw_json)
+        `INSERT INTO job_matches
+          (id, source_item_id, matched_at, match_score, geo_tier, work_mode, final_score,
+           reasons, red_flags, apply_url, ai_provider, ai_model, ai_raw_json)
          VALUES
-          (@id, @source_item_id, @classified_at, @is_problem, @pain, @money,
-           @urgency, @freq, @solo, @egypt,
-           @final, @target_user, @problem_summary, @current_bad_solution, @possible_offer,
-           @product_type, @manual_mvp, @next_action, @reject_reason, @evidence_quote, @theme_key,
-           @ai_provider, @ai_model, @ai_raw_json)`,
+          (@id, @source_item_id, @matched_at, @match_score, @geo_tier, @work_mode, @final_score,
+           @reasons, @red_flags, @apply_url, @ai_provider, @ai_model, @ai_raw_json)`,
       )
       .run({
         id,
         source_item_id: input.sourceItemId,
-        classified_at: new Date().toISOString(),
-        is_problem: c.is_problem ? 1 : 0,
-        pain: c.pain_score,
-        money: c.money_signal_score,
-        urgency: c.urgency_score,
-        freq: c.frequency_signal_score,
-        solo: c.solo_feasibility_score,
-        egypt: c.egypt_fit_score,
-        final: input.finalScore,
-        target_user: c.target_user,
-        problem_summary: c.problem_summary,
-        current_bad_solution: c.current_bad_solution,
-        possible_offer: c.possible_offer,
-        product_type: JSON.stringify(c.product_type),
-        manual_mvp: c.manual_mvp,
-        next_action: c.next_action,
-        reject_reason: c.reject_reason,
-        evidence_quote: c.evidence_quote,
-        theme_key: themeKey,
+        matched_at: new Date().toISOString(),
+        match_score: m.match_score,
+        geo_tier: input.geoTier,
+        work_mode: m.work_mode,
+        final_score: input.finalScore,
+        reasons: JSON.stringify(m.reasons),
+        red_flags: JSON.stringify(m.red_flags),
+        apply_url: m.apply_url,
         ai_provider: input.aiProvider,
         ai_model: input.aiModel,
         ai_raw_json: input.aiRawJson ?? null,

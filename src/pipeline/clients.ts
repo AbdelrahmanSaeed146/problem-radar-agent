@@ -1,5 +1,5 @@
 /**
- * Builds the live-or-mock service clients (AI / Reddit / Telegram) from an Env.
+ * Builds the live-or-mock service clients (AI matcher / Telegram) from an Env.
  *
  * Shared by the CLI (`run:daily`) and the dashboard run controls so both resolve
  * services the same way:
@@ -10,14 +10,9 @@
  */
 import { requireEnv, type Env } from '../config/validateEnv.js';
 import { logger } from '../util/logger.js';
-import { MockClassifier } from '../ai/MockClassifier.js';
-import { NaraRouterClassifier } from '../ai/NaraRouterClassifier.js';
-import type { AiClassifier } from '../ai/AiClassifier.js';
-import {
-  MockRedditClient,
-  RedditHttpClient,
-  type RedditClient,
-} from '../sources/reddit/redditClient.js';
+import { MockMatcher } from '../ai/MockMatcher.js';
+import { NaraRouterMatcher } from '../ai/NaraRouterMatcher.js';
+import type { JobMatcher } from '../ai/JobMatcher.js';
 import {
   MockTelegramClient,
   TelegramHttpClient,
@@ -26,11 +21,11 @@ import {
 
 export type ClientMode = { mock?: boolean; real?: boolean };
 
-export function buildClassifier(env: Env, mode: ClientMode = {}): AiClassifier {
-  if (mode.mock) return new MockClassifier();
+export function buildMatcher(env: Env, mode: ClientMode = {}): JobMatcher {
+  if (mode.mock) return new MockMatcher();
   if (mode.real || env.AI_API_KEY.trim() !== '') {
     requireEnv(env, ['AI_API_KEY']);
-    return new NaraRouterClassifier(
+    return new NaraRouterMatcher(
       {
         apiKey: env.AI_API_KEY,
         baseURL: env.AI_BASE_URL,
@@ -40,23 +35,8 @@ export function buildClassifier(env: Env, mode: ClientMode = {}): AiClassifier {
       env.AI_PROVIDER,
     );
   }
-  logger.warn('No AI_API_KEY — using MockClassifier.');
-  return new MockClassifier();
-}
-
-export function buildRedditClient(env: Env, mode: ClientMode = {}): RedditClient {
-  if (mode.mock) return new MockRedditClient();
-  const hasCreds = env.REDDIT_CLIENT_ID.trim() !== '' && env.REDDIT_CLIENT_SECRET.trim() !== '';
-  if (mode.real || hasCreds) {
-    requireEnv(env, ['REDDIT_CLIENT_ID', 'REDDIT_CLIENT_SECRET']);
-    return new RedditHttpClient({
-      clientId: env.REDDIT_CLIENT_ID,
-      clientSecret: env.REDDIT_CLIENT_SECRET,
-      userAgent: env.REDDIT_USER_AGENT,
-    });
-  }
-  logger.warn('No Reddit credentials — using offline fixtures.');
-  return new MockRedditClient();
+  logger.warn('No AI_API_KEY — using MockMatcher.');
+  return new MockMatcher();
 }
 
 export function buildTelegram(env: Env, mode: ClientMode = {}): TelegramClient {

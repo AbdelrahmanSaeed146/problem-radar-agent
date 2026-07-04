@@ -2,8 +2,11 @@
  * Load and validate the JSON config files in `config/`.
  *
  * Configs live OUTSIDE `src` on purpose: they are meant to be edited by hand
- * (subreddits, keywords, scoring thresholds) without recompiling. They are read
- * at runtime from `${CONFIG_DIR}` (defaults to `<cwd>/config`).
+ * (job feeds, keywords, geo-tier weights) without recompiling. They are read at
+ * runtime from `${CONFIG_DIR}` (defaults to `<cwd>/config`).
+ *
+ * Sources are fully config-driven: adding a new RSS/JSON feed or a Greenhouse/
+ * Lever board slug in sources.json needs NO code change.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -20,47 +23,63 @@ export const ExcludeKeywordsSchema = z.object({
   exclude: z.array(z.string()).default([]),
 });
 
-export const SourcesSchema = z.object({
-  reddit: z.object({
-    enabled: z.boolean(),
-    subreddits: z.array(z.string()),
-    sort: z.string().default('new'),
-    timeRange: z.string().default('day'),
-    maxPostsPerSubreddit: z.number().int().positive().default(30),
-    maxCommentsPerPost: z.number().int().nonnegative().default(5),
-  }),
-  hackernews: z
-    .object({
-      enabled: z.boolean(),
-      queries: z.array(z.string()).default([]),
-    })
-    .optional(),
-  googleAlerts: z
-    .object({
-      enabled: z.boolean(),
-      mode: z.string().default('manual-import'),
-    })
-    .optional(),
-  apify: z
-    .object({
-      enabled: z.boolean(),
-      actors: z.array(z.string()).default([]),
-    })
-    .optional(),
+/** One RSS/JSON job feed. `type` selects the parser (RSS 2.0 XML vs JSON list). */
+export const RssFeedSchema = z.object({
+  name: z.string().min(1),
+  type: z.enum(['rss', 'json']),
+  url: z.string().url(),
+  /** Optional tag hints applied to every item from this feed. */
+  tags: z.array(z.string()).default([]),
+});
+
+export const SourcesSchema = z
+  .object({
+    rss: z
+      .object({
+        enabled: z.boolean(),
+        feeds: z.array(RssFeedSchema).default([]),
+      })
+      .optional(),
+    greenhouse: z
+      .object({
+        enabled: z.boolean(),
+        boards: z.array(z.string()).default([]),
+      })
+      .optional(),
+    lever: z
+      .object({
+        enabled: z.boolean(),
+        boards: z.array(z.string()).default([]),
+      })
+      .optional(),
+    apify: z
+      .object({
+        enabled: z.boolean(),
+        actors: z.array(z.string()).default([]),
+      })
+      .optional(),
+  })
+  // Allow a leading "_comment" key (JSON has no comments) and forward-compat keys.
+  .passthrough();
+
+/** One geo tier: a display weight plus the country/city needles that map to it. */
+export const TierSchema = z.object({
+  weight: z.number(),
+  countries: z.array(z.string()).default([]),
 });
 
 export const ScoringSchema = z.object({
-  weights: z.object({
-    pain_score: z.number(),
-    money_signal_score: z.number(),
-    urgency_score: z.number(),
-    frequency_signal_score: z.number(),
-    solo_feasibility_score: z.number(),
-    egypt_fit_score: z.number(),
+  tiers: z.object({
+    tier1: TierSchema, // Egypt
+    tier2: TierSchema, // Gulf / MENA
+    tier3: TierSchema, // international / remote (default)
   }),
-  minFinalScoreForReport: z.number(),
-  minPainScore: z.number(),
-  minMoneySignalScore: z.number(),
+  /** Arabic/Egyptian-relevant + role/tech terms that boost the final rank. */
+  boostKeywords: z.array(z.string()).default([]),
+  boostPerKeyword: z.number().default(2),
+  maxBoost: z.number().default(12),
+  /** A job needs a final score at/above this (0–100) to make the report. */
+  minMatchScoreForReport: z.number(),
   maxDailyFindings: z.number().int().positive(),
   maxWeeklyFindings: z.number().int().positive(),
 });
@@ -70,6 +89,7 @@ export const ApifyActorsSchema = z.record(z.string(), z.record(z.string(), z.unk
 
 export type Keywords = z.infer<typeof KeywordsSchema>;
 export type ExcludeKeywords = z.infer<typeof ExcludeKeywordsSchema>;
+export type RssFeed = z.infer<typeof RssFeedSchema>;
 export type Sources = z.infer<typeof SourcesSchema>;
 export type Scoring = z.infer<typeof ScoringSchema>;
 export type ApifyActorsConfig = z.infer<typeof ApifyActorsSchema>;

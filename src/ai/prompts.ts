@@ -1,53 +1,32 @@
 /**
- * Prompts for the problem classifier.
+ * Prompts for the AI job matcher.
  *
  * Hard rules baked in:
  *  - Return JSON only (no prose, no markdown).
- *  - Never invent evidence. Every ACCEPTED problem (is_problem=true) must include
- *    an `evidence_quote` copied verbatim (or tightly grounded) from the provided
- *    text. If no supporting text exists, the model must reject the candidate.
+ *  - Judge fit ONLY from the provided CV, preferences, and job posting.
+ *  - Be honest about mismatches — surface them as red_flags rather than inflating
+ *    the match score.
  */
-import type { ProblemCandidate } from '../types.js';
+import type { MatchInput } from './JobMatcher.js';
 
 /** Hard caps so we never send huge payloads to the model. */
-const MAX_BODY_CHARS = 4000;
-const MAX_COMMENT_CHARS = 500;
-const MAX_COMMENTS = 5;
+const MAX_CV_CHARS = 6000;
+const MAX_JOB_CHARS = 4000;
 
-export const SYSTEM_PROMPT = `You are a practical market research classifier.
+export const SYSTEM_PROMPT = `You are a practical job-matching assistant for a single job seeker.
 
-Your job is to analyze online posts/comments and decide whether they represent a real, monetizable human problem.
+You are given the seeker's CV text, their preferences (target roles, seniority, work modes, location ladder), and ONE job posting. Decide how well the posting fits them.
 
-You are not an idea generator.
-You are not allowed to invent evidence.
-You must judge ONLY based on the provided text.
+Scoring:
+- match_score is 0-100: how well the seeker's skills/seniority match the role AND the role matches their preferences. Be honest — do not inflate.
+- geo_tier: 1 = Egypt, 2 = Gulf/MENA (SA, AE, QA, KW, BH, OM, JO), 3 = international / remote / anywhere else. Infer from the job location; if fully remote and no country is stated, use 3.
+- work_mode: one of "remote", "onsite", "hybrid", or "unknown" — from the posting.
 
-A useful problem usually has one or more of these signals:
-- repeated frustration
-- wasted money
-- wasted time
-- manual workaround
-- bad existing alternatives
-- clear target user
-- possible willingness to pay
-- a solution that one person could test manually or cheaply
-
-Reject posts that are:
-- generic venting with no specific buyer
-- political/social problems too large for one person
-- memes/jokes/trends
-- job posts
-- not actionable
-- too capital intensive
-- legally/regulatorily complex for a solo low-budget founder
-
-Grounding rule (very important):
-- If is_problem is true, you MUST set evidence_quote to a short string copied
-  verbatim (or tightly grounded) from the provided Title/Body/Sample comments
-  that demonstrates the problem.
-- Never fabricate quotes, numbers, or facts not present in the provided text.
-- If you cannot find any supporting text, set is_problem=false, set
-  evidence_quote=null, and explain why in reject_reason.
+Rules:
+- reasons: short, concrete phrases grounded in the CV + posting explaining the fit.
+- red_flags: honest concerns (seniority gap, stack mismatch, no remote, visa/sponsorship missing, location conflict). Empty array if none.
+- apply_url: the best application link you can identify from the posting; use the posting URL if no separate apply link is given.
+- Never invent skills the CV does not show, or facts the posting does not state.
 
 Return valid JSON only. No markdown. No commentary.`;
 
@@ -56,68 +35,52 @@ function clip(text: string, max: number): string {
   return `${text.slice(0, max)}…[truncated]`;
 }
 
-/** Build the user prompt for a single candidate. */
-export function buildUserPrompt(candidate: ProblemCandidate): string {
-  const subreddit = candidate.subreddit ?? '(none)';
-  const title = candidate.title || '(no title)';
-  const body = candidate.body ? clip(candidate.body, MAX_BODY_CHARS) : '(no body)';
+/** Build the user prompt for a single posting. */
+export function buildUserPrompt(input: MatchInput): string {
+  const { cvText, preferences, job } = input;
+  const prefs = [
+    `Target roles: ${preferences.targetRoles.join(', ') || '(any)'}`,
+    `Seniority: ${preferences.seniority.join(', ') || '(any)'}`,
+    `Work modes: ${preferences.workModes.join(', ') || '(any)'}`,
+    `Locations tier1 (Egypt): ${preferences.locations.tier1.join(', ') || '—'}`,
+    `Locations tier2 (Gulf/MENA): ${preferences.locations.tier2.join(', ') || '—'}`,
+    `Locations tier3 (remote/intl): ${preferences.locations.tier3.join(', ') || '—'}`,
+  ].join('\n');
 
-  const comments =
-    candidate.commentsSample && candidate.commentsSample.length > 0
-      ? candidate.commentsSample
-          .slice(0, MAX_COMMENTS)
-          .map((c, i) => `${i + 1}. ${clip(c, MAX_COMMENT_CHARS)}`)
-          .join('\n')
-      : '(none)';
+  const jobBlock = [
+    `Title: ${job.title || '(no title)'}`,
+    `Company: ${job.company ?? '(unknown)'}`,
+    `Location: ${job.location ?? '(unknown)'}`,
+    `Work mode (parsed): ${job.workModeRaw ?? 'unknown'}`,
+    `Tags: ${(job.tags ?? []).join(', ') || '—'}`,
+    `Salary: ${job.salary ?? '—'}`,
+    `URL: ${job.sourceUrl}`,
+    '',
+    'Description:',
+    job.description ? clip(job.description, MAX_JOB_CHARS) : '(no description)',
+  ].join('\n');
 
-  return `Analyze this candidate.
+  return `Match this posting to the seeker.
 
-Source: ${candidate.source}
-Subreddit/community: ${subreddit}
-Title: ${title}
+=== CV ===
+${clip(cvText || '(no CV provided — judge from the posting and preferences only)', MAX_CV_CHARS)}
 
-Body:
-${body}
+=== Preferences ===
+${prefs}
 
-Sample comments:
-${comments}
+=== Job posting ===
+${jobBlock}
 
 Return JSON only with this exact shape:
 
 {
-  "is_problem": boolean,
-  "pain_score": number,
-  "money_signal_score": number,
-  "urgency_score": number,
-  "frequency_signal_score": number,
-  "solo_feasibility_score": number,
-  "egypt_fit_score": number,
-  "target_user": string | null,
-  "problem_summary": string | null,
-  "current_bad_solution": string | null,
-  "possible_offer": string | null,
-  "product_type": string[],
-  "manual_mvp": string | null,
-  "next_action": string | null,
-  "reject_reason": string | null,
-  "evidence_quote": string | null
+  "match_score": number,   // 0-100
+  "geo_tier": number,      // 1 | 2 | 3
+  "work_mode": string,     // "remote" | "onsite" | "hybrid" | "unknown"
+  "reasons": string[],
+  "red_flags": string[],
+  "apply_url": string | null
 }
 
-Scoring rules (each 1-10):
-- pain_score: how painful/specific the problem is.
-- money_signal_score: evidence that someone loses money, pays now, or may pay.
-- urgency_score: how urgent the problem feels.
-- frequency_signal_score: whether the text suggests repeated occurrence.
-- solo_feasibility_score: whether one person with low budget can test it.
-- egypt_fit_score: whether it may fit Egypt/Gulf/local WhatsApp-first markets.
-
-product_type must be a subset of:
-["software","saas","template","service","physical_product","digital_product","local_service","content_product"]
-
-Rules:
-- If the post is NOT a useful problem: set is_problem=false, set evidence_quote=null,
-  and set reject_reason to explain why.
-- If is_problem=true: evidence_quote MUST be a short quote grounded in the text above,
-  and possible_offer, manual_mvp, and next_action should be concrete.
-- Output JSON ONLY.`;
+Output JSON ONLY.`;
 }

@@ -1,28 +1,24 @@
 {
-  "google_maps": {
-    "actorId": "compass/google-maps-reviews-scraper",
-    "queries": ["dentist Cairo", "gym Cairo"],
-    "maxReviews": 20,
-    "language": "ar"
+  "linkedin_jobs": {
+    "actorId": "bebity/linkedin-jobs-scraper",
+    "queries": ["Angular Developer", "Frontend Engineer"],
+    "location": "Egypt",
+    "maxItems": 40
   },
-  "facebook_public": {
-    "actorId": "apify/facebook-pages-scraper",
-    "pageUrls": [],
-    "maxPosts": 20
+  "wuzzuf": {
+    "actorId": "apify/web-scraper",
+    "searchUrls": [],
+    "maxItems": 40
   },
-  "google_trends": {
-    "actorId": "emastra/google-trends-scraper",
-    "terms": ["invoicing", "attendance tracker"],
-    "geo": "EG"
+  "bayt": {
+    "actorId": "apify/web-scraper",
+    "searchUrls": [],
+    "maxItems": 40
   },
-  "youtube": {
-    "actorId": "streamers/youtube-comments-scraper",
-    "videoUrls": [],
-    "maxComments": 50
-  },
-  "product_reviews": {
-    "actorId": "junglee/amazon-reviews-scraper",
-    "productUrls": [],
-    "maxReviews": 20
+  "indeed": {
+    "actorId": "misceres/indeed-scraper",
+    "queries": ["Angular Developer"],
+    "location": "Egypt",
+    "maxItems": 40
   }
 }

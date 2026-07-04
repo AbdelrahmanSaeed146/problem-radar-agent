@@ -1,15 +1,56 @@
 {
-  "weights": {
-    "pain_score": 0.25,
-    "money_signal_score": 0.25,
-    "urgency_score": 0.15,
-    "frequency_signal_score": 0.1,
-    "solo_feasibility_score": 0.15,
-    "egypt_fit_score": 0.1
+  "tiers": {
+    "tier1": {
+      "weight": 1.0,
+      "countries": ["egypt", "eg", "cairo", "giza", "alexandria", "مصر", "القاهرة"]
+    },
+    "tier2": {
+      "weight": 0.9,
+      "countries": [
+        "saudi",
+        "ksa",
+        "riyadh",
+        "jeddah",
+        "uae",
+        "u.a.e",
+        "dubai",
+        "abu dhabi",
+        "qatar",
+        "doha",
+        "kuwait",
+        "bahrain",
+        "manama",
+        "oman",
+        "muscat",
+        "jordan",
+        "amman",
+        "السعودية",
+        "الإمارات",
+        "دبي",
+        "قطر"
+      ]
+    },
+    "tier3": {
+      "weight": 0.65,
+      "countries": []
+    }
   },
-  "minFinalScoreForReport": 7,
-  "minPainScore": 6,
-  "minMoneySignalScore": 5,
-  "maxDailyFindings": 5,
-  "maxWeeklyFindings": 10
+  "boostKeywords": [
+    "angular",
+    "typescript",
+    "frontend",
+    "front-end",
+    "remote",
+    "arabic",
+    "egypt",
+    "cairo",
+    "mena",
+    "rxjs",
+    "ngrx"
+  ],
+  "boostPerKeyword": 2,
+  "maxBoost": 12,
+  "minMatchScoreForReport": 55,
+  "maxDailyFindings": 10,
+  "maxWeeklyFindings": 15
 }

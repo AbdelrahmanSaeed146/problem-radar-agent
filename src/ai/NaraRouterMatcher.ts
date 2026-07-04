@@ -1,21 +1,21 @@
 /**
- * NaraRouter classifier — talks to any OpenAI-compatible Chat Completions API
- * via a custom baseURL (NaraRouter by default).
+ * NaraRouter matcher — talks to any OpenAI-compatible Chat Completions API via a
+ * custom baseURL (NaraRouter by default; override AI_BASE_URL for others).
  *
  * Robustness:
  *  - We do NOT rely on `response_format: json_object` (not all OpenAI-compatible
  *    providers support it). Instead we instruct JSON-only in the prompt and parse
  *    defensively (strip fences, extract the object).
  *  - If the response is not valid JSON, we retry ONCE with a corrective nudge
- *    (when retryOnBadJson is enabled), then fail with a ClassificationError.
+ *    (when retryOnBadJson is enabled), then fail with a MatchError.
  */
 import OpenAI from 'openai';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
-import { AiClassifier, ClassificationError } from './AiClassifier.js';
-import { parseClassification } from './schema.js';
+import { MatchError, type JobMatcher, type MatchInput } from './JobMatcher.js';
+import { parseJobMatch } from './schema.js';
 import { SYSTEM_PROMPT, buildUserPrompt } from './prompts.js';
 import { logger } from '../util/logger.js';
-import type { ProblemCandidate, ProblemClassification } from '../types.js';
+import type { JobMatch } from '../types.js';
 
 export type NaraRouterOptions = {
   apiKey: string;
@@ -24,11 +24,11 @@ export type NaraRouterOptions = {
   retryOnBadJson?: boolean;
   /** Per-request timeout in ms. */
   timeoutMs?: number;
-  /** Sampling temperature; low for deterministic classification. */
+  /** Sampling temperature; low for deterministic matching. */
   temperature?: number;
 };
 
-export class NaraRouterClassifier implements AiClassifier {
+export class NaraRouterMatcher implements JobMatcher {
   readonly provider: string;
   readonly model: string;
   private readonly client: OpenAI;
@@ -37,7 +37,7 @@ export class NaraRouterClassifier implements AiClassifier {
 
   constructor(opts: NaraRouterOptions, provider = 'nararouter') {
     if (!opts.apiKey) {
-      throw new ClassificationError('AI_API_KEY is required for NaraRouterClassifier.');
+      throw new MatchError('AI_API_KEY is required for NaraRouterMatcher.');
     }
     this.provider = provider;
     this.model = opts.model;
@@ -51,7 +51,7 @@ export class NaraRouterClassifier implements AiClassifier {
     });
   }
 
-  async classifyProblem(input: ProblemCandidate): Promise<ProblemClassification> {
+  async matchJob(input: MatchInput): Promise<JobMatch> {
     const baseMessages: ChatCompletionMessageParam[] = [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: buildUserPrompt(input) },
@@ -82,10 +82,10 @@ export class NaraRouterClassifier implements AiClassifier {
       const content = completion.choices[0]?.message?.content ?? '';
 
       try {
-        return parseClassification(content);
+        return parseJobMatch(content);
       } catch (err) {
         lastError = err;
-        logger.warn('AI returned unparseable classification', {
+        logger.warn('AI returned unparseable job match', {
           attempt,
           maxAttempts,
           error: err instanceof Error ? err.message : String(err),
@@ -93,9 +93,8 @@ export class NaraRouterClassifier implements AiClassifier {
       }
     }
 
-    throw new ClassificationError(
-      `Could not parse a valid classification after ${maxAttempts} attempt(s).`,
-      { cause: lastError },
-    );
+    throw new MatchError(`Could not parse a valid job match after ${maxAttempts} attempt(s).`, {
+      cause: lastError,
+    });
   }
 }

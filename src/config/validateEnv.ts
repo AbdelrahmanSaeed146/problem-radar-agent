@@ -27,19 +27,13 @@ export const EnvSchema = z.object({
   TZ: z.string().default('Africa/Cairo'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 
-  // AI
+  // AI matcher (OpenAI-compatible; NaraRouter by default)
   AI_PROVIDER: z.string().min(1).default('nararouter'),
   AI_BASE_URL: z.string().url().default('https://router.bynara.id/v1'),
   AI_API_KEY: z.string().default(''),
   AI_MODEL: z.string().min(1).default('mimo-v2.5-free'),
   AI_MAX_CANDIDATES_PER_RUN: z.coerce.number().int().positive().default(80),
-  AI_MIN_FINAL_SCORE: z.coerce.number().min(0).max(10).default(7),
   AI_RETRY_ON_BAD_JSON: boolish(true),
-
-  // Reddit
-  REDDIT_CLIENT_ID: z.string().default(''),
-  REDDIT_CLIENT_SECRET: z.string().default(''),
-  REDDIT_USER_AGENT: z.string().min(1).default('personal-problem-radar/0.1'),
 
   // Telegram (optional notification layer)
   TELEGRAM_BOT_TOKEN: z.string().default(''),
@@ -48,29 +42,25 @@ export const EnvSchema = z.object({
 
   // Apify (optional, OFF by default — never spends credits unless triggered)
   APIFY_TOKEN: z.string().default(''),
-  ENABLE_APIFY_GOOGLE_MAPS: boolish(false),
-  ENABLE_APIFY_FACEBOOK_PUBLIC: boolish(false),
-  ENABLE_APIFY_GOOGLE_TRENDS: boolish(false),
-  ENABLE_APIFY_YOUTUBE: boolish(false),
-  ENABLE_APIFY_PRODUCT_REVIEWS: boolish(false),
+  ENABLE_APIFY_LINKEDIN: boolish(false),
+  ENABLE_APIFY_WUZZUF: boolish(false),
+  ENABLE_APIFY_BAYT: boolish(false),
+  ENABLE_APIFY_INDEED: boolish(false),
 
   // Storage
-  DATABASE_URL: z.string().min(1).default('file:./data/problem-radar.db'),
+  DATABASE_URL: z.string().min(1).default('file:./data/job-hunter.db'),
 
   // Local dashboard
   DASHBOARD_PORT: z.coerce.number().int().positive().default(4317),
 
   // Run settings
-  MAX_POSTS_PER_SUBREDDIT: z.coerce.number().int().positive().default(30),
-  MAX_COMMENTS_PER_POST: z.coerce.number().int().nonnegative().default(5),
-  DAILY_TOP_N: z.coerce.number().int().positive().default(5),
-  WEEKLY_TOP_N: z.coerce.number().int().positive().default(10),
-  ENABLE_COMMENTS_SAMPLE: boolish(true),
+  DAILY_TOP_N: z.coerce.number().int().positive().default(10),
+  WEEKLY_TOP_N: z.coerce.number().int().positive().default(15),
 
-  // Feature toggles
-  ENABLE_REDDIT: boolish(true),
-  ENABLE_HN: boolish(false),
-  ENABLE_GOOGLE_ALERTS: boolish(false),
+  // Feature toggles (free job feeds on by default; paid Apify off)
+  ENABLE_RSS: boolish(true),
+  ENABLE_GREENHOUSE: boolish(true),
+  ENABLE_LEVER: boolish(false),
   ENABLE_APIFY: boolish(false),
   ENABLE_MANUAL_IMPORT: boolish(true),
   ENABLE_WEEKLY_MEMO: boolish(true),
@@ -102,7 +92,7 @@ export function getEnv(): Env {
 
 /**
  * Assert that the given env keys are non-empty, otherwise throw a clear error.
- * Use this in commands that genuinely need a secret (AI/Reddit/Telegram).
+ * Use this in commands that genuinely need a secret (AI/Telegram/Apify).
  */
 export function requireEnv(env: Env, keys: Array<keyof Env>): void {
   const missing = keys.filter((k) => {
