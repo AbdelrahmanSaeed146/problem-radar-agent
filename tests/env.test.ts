@@ -12,7 +12,7 @@ describe('parseEnv', () => {
     expect(env.AI_MAX_CANDIDATES_PER_RUN).toBe(80);
     expect(env.ENABLE_RSS).toBe(true);
     expect(env.ENABLE_GREENHOUSE).toBe(true);
-    expect(env.ENABLE_LEVER).toBe(false);
+    expect(env.ENABLE_LEVER).toBe(true);
     expect(env.ENABLE_APIFY).toBe(false);
     expect(env.AI_API_KEY).toBe('');
   });
@@ -24,9 +24,9 @@ describe('parseEnv', () => {
   });
 
   it('parses loose booleans', () => {
-    expect(parseEnv({ ENABLE_LEVER: 'true' }).ENABLE_LEVER).toBe(true);
-    expect(parseEnv({ ENABLE_LEVER: '1' }).ENABLE_LEVER).toBe(true);
-    expect(parseEnv({ ENABLE_LEVER: 'yes' }).ENABLE_LEVER).toBe(true);
+    expect(parseEnv({ ENABLE_LEVER: 'false' }).ENABLE_LEVER).toBe(false);
+    expect(parseEnv({ ENABLE_LEVER: '0' }).ENABLE_LEVER).toBe(false);
+    expect(parseEnv({ ENABLE_APIFY: 'yes' }).ENABLE_APIFY).toBe(true);
     expect(parseEnv({ ENABLE_RSS: 'false' }).ENABLE_RSS).toBe(false);
     expect(parseEnv({ ENABLE_RSS: 'off' }).ENABLE_RSS).toBe(false);
   });

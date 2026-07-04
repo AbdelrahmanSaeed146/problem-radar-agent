@@ -60,7 +60,7 @@ export const EnvSchema = z.object({
   // Feature toggles (free job feeds on by default; paid Apify off)
   ENABLE_RSS: boolish(true),
   ENABLE_GREENHOUSE: boolish(true),
-  ENABLE_LEVER: boolish(false),
+  ENABLE_LEVER: boolish(true),
   ENABLE_APIFY: boolish(false),
   ENABLE_MANUAL_IMPORT: boolish(true),
   ENABLE_WEEKLY_MEMO: boolish(true),

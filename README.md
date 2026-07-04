@@ -1,134 +1,117 @@
-# Personal Problem Radar Agent
+# Personal Job Hunter Agent
 
-A **private, local-first** market-research tool. It collects posts/comments from
-online sources (Reddit first), filters and deduplicates them, asks an AI to
-classify which ones are **real, monetizable problems**, scores them, and sends a
-daily **Top 5** report to Telegram.
+A **private, local-first** job-hunting tool. It scans job feeds (RSS/JSON, public
+Greenhouse/Lever boards, optional paid Apify scrapers), deduplicates postings,
+asks an AI to **match each posting against your CV + preferences**, ranks the
+results on a **geo-tier ladder** (Egypt → Gulf/MENA → international/remote), and
+sends a daily **Top N job matches** report to Telegram — with a local dashboard
+for review, apply-tracking, and configuration.
 
-It is **not** a SaaS, not a product, and has **no dashboard**. It is a personal
-research assistant you run on your own machine. Anyone can clone it and run their
-own copy locally with their own keys.
-
-> The tool does not make money by itself. It tells you where to dig. The money
-> comes from interviews, manual MVP tests, and pre-selling a solution.
+It is **not** a SaaS and does **not** auto-apply. It finds and ranks; you apply.
 
 ---
 
-## Status
+## How it works
 
-This repo is being built **phase by phase** (see
-`../Personal_Problem_Radar_Agent_Project_Plan (1).md`).
-
-- ✅ **Phase 0 — Project setup** (this commit): TypeScript/Node project,
-  configs, env validation, SQLite schema + migrations, logger, tests.
-- ⬜ Phase 1 — AI classifier (NaraRouter, OpenAI-compatible) + Zod validation
-- ⬜ Phase 2 — Reddit collector
-- ⬜ Phase 3 — Storage + deduplication
-- ⬜ Phase 4 — Daily pipeline → Telegram Top 5
-- ⬜ Later — weekly memo, Google Alerts import, HN, etc.
-
----
+```
+config/sources.json ──▶ collectors (rss / greenhouse / lever / apify)
+                          │  normalize → JobPosting, keyword gate, dedup (URL+title hash)
+                          ▼
+                     SQLite (data/job-hunter.db)
+                          │  unmatched postings
+                          ▼
+                AI matcher (CV text + preferences + posting)
+                          │  { match_score, geo_tier, work_mode, reasons[], red_flags[], apply_url }
+                          ▼
+            final rank = match_score × tier weight + keyword boost   (config/scoring.json)
+                          │
+                          ├──▶ dashboard (Jobs page, review statuses: saved/applied/interviewing…)
+                          └──▶ Telegram daily "Top N job matches"
+```
 
 ## Requirements
 
-- **Node.js 20 LTS or 22 LTS** (developed on Node 22). Check with `node -v`.
-- npm 10+.
+- **Node.js 20 LTS or 22 LTS** (`node -v`), npm 10+.
+- No API keys needed to try it: without an `AI_API_KEY` the offline **MockMatcher**
+  runs, and the free feeds need no credentials.
 
-`better-sqlite3` ships prebuilt binaries for these Node LTS versions, so you do
-**not** need a C/C++ build toolchain on a normal setup.
-
----
-
-## Quick start
+## Setup
 
 ```bash
-# 1. install dependencies
 npm install
-
-# 2. create your local secrets file (never committed)
-cp .env.example .env          # macOS/Linux
-# Copy-Item .env.example .env # Windows PowerShell
-
-# 3. create the local SQLite database
-npm run migrate
-
-# 4. sanity-check the build + tests
-npm run build
-npm run lint
-npm test
+cp .env.example .env          # optional — everything also works from the dashboard Settings page
+npm run migrate               # creates data/job-hunter.db
+npm run dashboard             # http://localhost:4317
 ```
 
-After Phase 0 there are no live integrations yet — `npm run migrate` creating
-`data/problem-radar.db` plus green build/lint/test is the milestone.
+Then in the dashboard:
 
----
+1. **Profile & CV** — upload your CV (PDF/DOCX/TXT/MD; text is extracted locally
+   into `data/profile.json`, git-ignored) and set preferences: target roles,
+   seniority, accepted work modes (remote/onsite/hybrid), and the locations
+   ladder (tier 1 Egypt, tier 2 Gulf/MENA, tier 3 international/remote).
+2. **Settings** — add an AI key (any OpenAI-compatible endpoint; NaraRouter
+   `https://router.bynara.id/v1` is the default `AI_BASE_URL`), and optionally
+   Telegram + Apify credentials.
+3. **Sources** — run the daily scan, or run any single source.
 
-## npm scripts
+CLI equivalents:
 
-| Script                 | What it does                                              |
-| ---------------------- | -------------------------------------------------------- |
-| `npm run build`        | Type-check + compile TypeScript to `dist/`               |
-| `npm run typecheck`    | Type-check only (no emit)                                |
-| `npm run lint`         | ESLint over `src`                                        |
-| `npm run format`       | Prettier write                                           |
-| `npm test`             | Run vitest smoke tests once                              |
-| `npm run migrate`      | Create/upgrade the SQLite database                       |
-| `npm run test:ai`      | _(Phase 1)_ send one sample post to the AI classifier    |
-| `npm run test:reddit`  | _(Phase 2)_ fetch real Reddit posts                      |
-| `npm run test:telegram`| _(Phase 4)_ send a test Telegram message                 |
-| `npm run run:daily`    | _(Phase 4)_ full daily pipeline                          |
-| `npm run run:weekly`   | _(Phase 7)_ weekly opportunity memo                      |
-
-Scripts marked _(Phase N)_ are wired but their command files arrive in that phase.
-
----
-
-## Project layout (so far)
-
-```
-problem-radar-agent/
-  config/                 # hand-editable JSON (no rebuild needed)
-    keywords.json
-    exclude-keywords.json
-    sources.json
-    scoring.json
-  data/                   # local SQLite db lives here (git-ignored)
-  src/
-    config/
-      validateEnv.ts      # env loading + Zod validation
-      loadConfig.ts       # config/*.json loading + validation
-    storage/
-      db.ts               # SQLite connection
-      schema.ts           # table definitions
-      migrations.ts       # `npm run migrate` entrypoint
-    util/
-      logger.ts           # tiny leveled logger
-    types.ts              # shared domain types
-  tests/                  # vitest smoke tests
-  .env.example            # copy to .env (never commit .env)
+```bash
+npm run run:daily             # collect → match → rank → report (live where keys exist, mock otherwise)
+npm run run:daily -- --mock   # fully offline end-to-end (fixture feeds + MockMatcher)
+npm run run:weekly            # deterministic weekly memo (no AI needed)
+npm run test:ai               # one sample posting through the matcher
+npm run test:telegram         # send a test message
 ```
 
----
+## Sources (config-driven — no code changes)
 
-## Configuration
+All feeds live in **`config/sources.json`**:
 
-Tweak behavior by editing the JSON files in `config/` — no recompile required:
+- **`rss.feeds[]`** — generic RSS 2.0 or JSON feeds. The JSON parser is tolerant:
+  it accepts bare arrays (RemoteOK) and `{jobs|results|data: [...]}` wrappers, so
+  **Ashby** (`api.ashbyhq.com/posting-api/job-board/<slug>`) and **Workable**
+  (`apply.workable.com/api/v1/widget/accounts/<slug>`) boards work as plain
+  `"type": "json"` feeds. Seeded (per `docs/JOB-SOURCES-RESEARCH.md` Grade-A set):
+  RemoteOK, WeWorkRemotely front-end RSS, Himalayas, Notion + Deel (Ashby),
+  Instabug + Vezeeta (Workable).
+- **`greenhouse.boards[]`** — public Greenhouse board slugs (seeded: `careem`, `tamara`).
+- **`lever.boards[]`** — public Lever board slugs (seeded: `toptal`).
+- **`apify`** — paid actors (LinkedIn Jobs, Wuzzuf, Bayt, Indeed-EG), **OFF by
+  default**, spend-guarded: they need `ENABLE_APIFY` + the per-actor flag + a
+  token, and even then run only when you explicitly click Run — never in the
+  daily scan. Actor ids/inputs live in `config/apify.json`.
 
-- `keywords.json` — Arabic/English include keywords for the pre-AI filter.
-- `exclude-keywords.json` — noise to drop early (politics, memes, jobs…).
-- `sources.json` — which subreddits to scan and per-source limits.
-- `scoring.json` — score weights and reporting thresholds.
+**To add a source**: append a feed object or board slug to `config/sources.json`.
+That's it — the collectors read the config at run time.
 
-Runtime secrets and limits live in `.env` (see `.env.example`).
+Filtering knobs:
 
----
+- `config/keywords.json` — include keywords (role/stack relevant, EN + AR).
+- `config/exclude-keywords.json` — noise to drop before any AI call
+  (commission-only, wrong stacks, no-sponsorship boards…).
+- `config/scoring.json` — the geo-tier ladder (country lists + weights), boost
+  keywords (Arabic/Egyptian-relevant + stack terms), report threshold, Top N.
 
-## Security
+## Storage & privacy
 
-- **Never commit `.env`** — it is git-ignored. Only `.env.example` (no secrets)
-  is tracked.
-- The local SQLite database under `data/` is git-ignored.
-- Author identities are stored only as a hash (`author_hash`), never raw
-  usernames. Store the minimum needed (source, url, title/snippet, summary,
-  scores, status, timestamps).
-- No private/authenticated scraping. Reddit is accessed via its official API.
+- Everything is local: SQLite at `DATABASE_URL` (default `data/job-hunter.db`).
+- `data/` is git-ignored: DB, `profile.json` (CV text + preferences),
+  `local-settings.json`, `local-secrets.json`.
+- Secrets are never returned to the frontend in the clear and never logged.
+- Dedup is enforced at the DB layer: `UNIQUE(content_hash)` where the hash is
+  `source + normalized title + normalized URL`.
+
+## Tests
+
+```bash
+npm test        # vitest — collectors (fixtures), matcher schema, geo-tier scoring,
+                # CV extraction, storage/dedup, end-to-end pipeline with mocks
+npm run build   # tsc
+```
+
+## Non-goals
+
+Auto-apply, scraping behind logins, multi-user. LinkedIn/Wuzzuf/Bayt access goes
+through Apify actors (opt-in, paid) rather than fragile direct scraping.
